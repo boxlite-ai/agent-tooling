@@ -39,6 +39,9 @@ chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH" CLAUDE_PROJECT_DIR="$scratch/repo"
 unset GH_HOST GH_REPO GIT_DIR GIT_WORK_TREE
 cd "$scratch/repo"
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$plugin/tests/lib/pr-target-fixture.sh"
+fixture_push_target
 pass=0 fail=0
 check() { # label, command, expected reason fragment (empty means allow)
   local label="$1" command="$2" expected="$3" output reason

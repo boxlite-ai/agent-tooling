@@ -140,8 +140,23 @@ new_ref_base_sha() {
   printf '%s\n' "$best_base"
 }
 
+published_head_target() { # remote name, receiving URL; only for a no-update push
+  local branch head
+  branch="$(git -C "$repo_root" branch --show-current)" && [[ -n "$branch" ]] || return 1
+  head="$(git -C "$repo_root" rev-parse HEAD)" || return 1
+  python3 -I "$tooling_root/scripts/audit-target.py" "$repo_root" "$branch" "$head" "$1" "$refresh_ref" "$2" published
+}
+
 write_pushed_diff() {
   local empty_tree local_ref local_sha remote_ref remote_sha base_sha range_key
+  local target tree
+  if [[ -n "$refresh_ref" ]]; then
+    target="$(published_head_target "$1" "$2")" || return 1
+    tree="$(git -C "$repo_root" rev-parse "$(jq -r .candidate <<<"$target")^{tree}")" || return 1
+    printf '## Published head review (no ref updates)\n## audit-target %s\n' "$target"
+    python3 -I "$tooling_root/scripts/audit-integration.py" "$repo_root" "$target" "$tree"
+    return
+  fi
   empty_tree="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" \
     hash-object -t tree /dev/null)" || {
     printf 'agent-tooling: could not resolve the empty Git tree for push evidence\n' >&2
@@ -151,6 +166,13 @@ write_pushed_diff() {
   while read -r local_ref local_sha remote_ref remote_sha; do
     [[ -n "${local_ref:-}" ]] || continue
     printf '## ref-update %s %s %s %s\n' "$local_ref" "$local_sha" "$remote_ref" "$remote_sha"
+    if [[ "$local_ref" == refs/heads/* && "$remote_ref" == refs/heads/* ]] && ! is_zero_sha "$local_sha" &&
+       target="$(python3 -I "$tooling_root/scripts/audit-target.py" "$repo_root" "${local_ref#refs/heads/}" \
+         "$local_sha" "$1" "${remote_ref#refs/heads/}" "$2" 2>/dev/null)"; then
+      printf '## audit-target %s\n' "$target"
+      tree="$(git -C "$repo_root" rev-parse "$local_sha^{tree}")" || return 1
+      python3 -I "$tooling_root/scripts/audit-integration.py" "$repo_root" "$target" "$tree" || return 1
+    fi
     if is_zero_sha "$local_sha"; then
       if is_zero_sha "$remote_sha" \
          || ! GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" \
@@ -328,7 +350,15 @@ push_is_single_audited_commit() {  # remote-name
   subject_hash="$(printf '%s' "$subject" | verdict_audit_sha256)"
 
   api_base="$(bash "$tooling_root/scripts/api-compatibility.sh" audit-base "$repo_root" push "$local_sha" "$remote_sha")" || return 1
-  commit_audit_receipt_claim "$repo_root" "$parent" "$tree" "$subject_hash" "$api_base" || return 1
+  local target=null
+  if [[ "$local_ref" == refs/heads/* ]]; then
+    target="$(python3 -I "$tooling_root/scripts/audit-target.py" "$repo_root" "${local_ref#refs/heads/}" \
+      "$local_sha" "$remote_name" "${remote_ref#refs/heads/}" "$2" 2>/dev/null)" || target=null
+  fi
+  commit_audit_receipt_claim "$repo_root" "$parent" "$tree" "$subject_hash" "$api_base" "$target" || return 1
+  if [[ "$target" != null ]]; then
+    jq -nc --argjson target "$target" '[$target]' | verdict_audit_write_atomic "$repo_root/.agents/state/push-audit-targets.json" || return 1
+  fi
   printf '%s' "$local_sha"
 }
 
@@ -388,14 +418,17 @@ try_scoped_push_evidence() (  # remote-name remote-url; endpoint remains intact 
 
 run_push_audit() {  # remote-name remote-url
   [[ "$is_agent" == 1 ]] || return 0
-  local remote_name="$1" remote_url="$2" audited_commit
+  local remote_name="$1" remote_url="$2" audited_commit refresh_ref=''
+  if [[ ! -s "$stdin_file" ]]; then
+    refresh_ref="$(git -C "$repo_root" config --get agent-tooling.review-published-ref)" || refresh_ref=''
+  fi
   local api_local_ref api_local_sha _api_remote_ref api_remote_sha
   while read -r api_local_ref api_local_sha _api_remote_ref api_remote_sha; do
     [[ -n "$api_local_ref" ]] || continue
     bash "$tooling_root/scripts/api-compatibility.sh" push-ref "$repo_root" \
       "$api_local_sha" "$api_remote_sha" || exit 1
   done < "$stdin_file"
-  audited_commit="$(push_is_single_audited_commit "$remote_name" || true)"
+  audited_commit="$(push_is_single_audited_commit "$remote_name" "$remote_url" || true)"
   if [[ -n "$audited_commit" ]]; then
     printf 'agent-tooling: push audit skipped; commit %s already passed its own audit\n' \
       "$audited_commit" >&2
@@ -403,7 +436,7 @@ run_push_audit() {  # remote-name remote-url
   fi
   remote_url_hash="$(printf '%s' "$remote_url" | verdict_audit_sha256)"
   ref_updates_hash="$(verdict_audit_sha256 < "$stdin_file")"
-  write_pushed_diff | capture_bounded_stream \
+  write_pushed_diff "$remote_name" "$remote_url" | capture_bounded_stream \
     "$pushed_diff_file" "$expanded_push_max_bytes"
   pushed_diff_status=("${PIPESTATUS[@]}")
   if (( pushed_diff_status[1] == 65 )); then
@@ -414,7 +447,7 @@ run_push_audit() {  # remote-name remote-url
     printf 'agent-tooling: could not generate bounded pre-push audit context\n' >&2
     exit 1
   fi
-  try_scoped_push_evidence "$remote_name" "$remote_url"
+  if ! grep -q '^## audit-target ' "$pushed_diff_file"; then try_scoped_push_evidence "$remote_name" "$remote_url"; fi
   pushed_diff_hash="$(verdict_audit_sha256 < "$pushed_diff_file")"
   audit_command="git push --pre-push-hook remote=${remote_name} remote_url_sha256=${remote_url_hash} ref_updates_sha256=${ref_updates_hash} pushed_diff_sha256=${pushed_diff_hash}"
   audit_command_hash="$(printf '%s' "$audit_command" | verdict_audit_sha256)"
@@ -427,6 +460,24 @@ run_push_audit() {  # remote-name remote-url
   githook_run_delegated_gate "$tooling_root/.agents/hooks/preflight-commit-push.sh" \
     "$(jq -nc --arg command "$audit_command" '{tool_input:{command:$command}}')" \
     "$deny_preamble" || exit 1
+  local targets target current local_ref local_sha remote_ref remote_sha
+  targets="$(sed -n 's/^## audit-target //p' "$pushed_diff_file" | jq -cs .)" || exit 1
+  if [[ "$targets" != '[]' ]]; then
+    if [[ -n "$refresh_ref" ]]; then
+      current="$(published_head_target "$remote_name" "$remote_url")" || exit 1
+      jq -e --argjson current "$current" '.==[$current]' <<<"$targets" >/dev/null || exit 1
+    fi
+    while read -r local_ref local_sha remote_ref remote_sha; do
+      target="$(jq -c --arg ref "$remote_ref" '.[] | select("refs/heads/"+.head_ref==$ref)' <<<"$targets")" || exit 1
+      [[ -n "$target" ]] || continue
+      current="$(python3 -I "$tooling_root/scripts/audit-target.py" "$repo_root" "${local_ref#refs/heads/}" \
+        "$local_sha" "$remote_name" "${remote_ref#refs/heads/}" "$remote_url")" || exit 1
+      jq -e --argjson current "$current" '.==$current' <<<"$target" >/dev/null || {
+        printf 'agent-tooling: the audited PR destination changed during push review; retry\n' >&2
+        exit 1
+      }
+    done < "$stdin_file"
+  fi
   cleanup_push_audit_context
 }
 run_push_audit "${1:-?}" "${2:-}"

@@ -35,6 +35,9 @@ chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH"
 export CLAUDE_PROJECT_DIR="$scratch/repo"
 cd "$scratch/repo"
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$plugin/tests/lib/pr-target-fixture.sh"
+fixture_push_target "$SIZE_TEST_BASE"
 bash "$plugin/scripts/design-doc.sh" register https://github.com/example/repo/issues/123 >/dev/null
 call_hook() {
   jq -nc --arg command "$1" '{tool_input:{command:$command}}' \
@@ -318,6 +321,8 @@ if record_size "$id" "$reason" 2>/dev/null; then
   printf 'FAIL: superseded exception was accepted after renewal\n' >&2; exit 1
 fi
 record_size "$next_id" "$reason" >/dev/null
+[[ "$(call_hook "$plain_context_command")" == *'needs a push audit'* ]]
+fixture_push_target "$SIZE_TEST_BASE"
 [[ -z "$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
 
 Fixture change.

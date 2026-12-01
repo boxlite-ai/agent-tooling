@@ -86,7 +86,8 @@ setup() {  # [object format] -> repo path
     "$REPO_ROOT/.agents/lib/auditor-model.sh" "$d/.agents/lib/"
   cp "$REPO_ROOT/.agents/auditor-models.tsv" "$d/.agents/"
   cp -R "$REPO_ROOT/.agents/prompts/." "$d/.agents/prompts/"
-  cp "$REPO_ROOT/.agents/lib/"audit-*.sh "$REPO_ROOT/.agents/lib/"audit-*.jq "$d/.agents/lib/"
+  cp "$REPO_ROOT/.agents/lib/"audit-*.sh "$REPO_ROOT/.agents/lib/"audit-*.jq \
+    "$REPO_ROOT/.agents/lib/target-defects.jq" "$d/.agents/lib/"
   printf '%s\n' "$AUDITOR_PROMPT_EPOCH" \
     > "$d/.agents/state/verdict-prompt-epoch.$AUDITOR_SESSION_SCOPE"
   printf 'base\n' > "$d/f"

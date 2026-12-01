@@ -73,9 +73,10 @@ Apply [size/decomposition policy](guidance/workflow.md#pr-size-and-decomposition
 
    The design is for human reviewers; the log stays in the clone, bound to the audit, and is never published. An empty log deletes it; any log change needs a new audit.
 
-3. Follow the gate's auditor route, then advisor route. Start coding once advice records, and report it with the result for the human to select from. Ask first when an item would change the design's approach or scope.
-4. Read/apply `boxlite-pr-preparation` for drafts/revisions; include the registered full URL and substantive project-documentation link.
-5. Pass safely quoted inline text or use the [guarded PR body-file launcher](docs/design-and-pr-gates.md#pr-body-files).
+3. For unpublished work, use `design-doc.sh draft < design.md` in place of URL registration. Edit the returned file through review and recovery, then publish the approved text and run `design-doc.sh confirm <URL>`. See [draft review and target comparison](docs/design-and-pr-gates.md#local-design-drafts).
+4. Follow the gate's auditor and advisor routes. Report advice for the human to select. Ask before adopting an item that changes approach or scope.
+5. Read/apply `boxlite-pr-preparation` for drafts/revisions; include the registered full URL and substantive project-documentation link.
+6. Pass safely quoted inline text or use the [guarded PR body-file launcher](docs/design-and-pr-gates.md#pr-body-files).
 
 See [design operations](docs/design-and-pr-gates.md#design-operations), [accepted GitHub inputs](docs/writing-checks.md#github-writing), and [timed confirmations](docs/timed-confirmations.md#timed-confirmations).
 

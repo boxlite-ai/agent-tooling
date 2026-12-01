@@ -227,7 +227,19 @@ def committed_blobs(history, directory, head, git_binary):
         yield from bodies
 
 
-def sources(root, directory, git_binary):
+def isolated_history(root, directory, git_binary):
+    """Read shared objects with private refs, config and writable object storage."""
+    common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root, git_binary).decode().rstrip("\n")
+    if "\n" in common or "\r" in common:
+        raise ValueError("unsupported Git object path")
+    history = directory / "history.git"
+    fmt = git(["rev-parse", "--show-object-format"], root, git_binary).decode().strip()
+    git(["init", "--bare", "--object-format=" + fmt, str(history)], directory, git_binary)
+    (history / "objects/info/alternates").write_text(str(Path(common) / "objects") + "\n")
+    return history
+
+
+def sources(root, directory, git_binary, target=None):
     """Freeze tracked regular files and committed blobs; never follow checkout links."""
     manifest = {}
     current = git(["ls-files", "--stage", "-z"], root, git_binary, 1048576).split(b"\0")
@@ -259,22 +271,24 @@ def sources(root, directory, git_binary):
         if total > CURRENT_SOURCE_LIMIT:
             raise ValueError("tracked source snapshot exceeds current-text limit (32 MiB)")
         manifest[path] = {"current": data.decode("utf-8", errors="replace")}
-    # A clean object reader ignores local grafts, replacements, hooks, and filters.
-    object_dir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root, git_binary).decode().strip()
-    if "\n" in object_dir:
-        raise ValueError("unsupported Git object path")
-    history = directory / "history.git"
-    object_format = git(["rev-parse", "--show-object-format"], root, git_binary).decode().strip()
-    git(["init", "--bare", "--object-format=" + object_format, str(history)], directory, git_binary)
-    (history / "objects/info/alternates").write_text(str(Path(object_dir) / "objects") + "\n")
+    history = isolated_history(root, directory, git_binary)
     head = git(["rev-parse", "HEAD"], root, git_binary).decode().strip()
-    for path, data in committed_blobs(history, directory, head, git_binary):
-        if b"\0" not in data:
-            total += len(data)
-            if total > COMBINED_SOURCE_LIMIT:
-                raise OverflowError("tracked source snapshot exceeds combined-text limit (64 MiB)")
-            manifest.setdefault(path, {})["base"] = data.decode("utf-8", errors="replace")
-    return {"files": manifest, "history": str(history), "head": head, "git": git_binary}
+    revisions = {"base": head}
+    if target:
+        if target["candidate"] != head:
+            raise ValueError("candidate changed during source capture")
+        revisions = {"base": target["tip"], "ancestor": target["ancestor"], "candidate": head}
+    for revision in set(revisions.values()):
+        for path, data in committed_blobs(history, directory, revision, git_binary):
+            if b"\0" in data:
+                continue
+            for version, oid in revisions.items():
+                if oid == revision:
+                    total += len(data)
+                    if total > COMBINED_SOURCE_LIMIT:
+                        raise OverflowError("tracked source snapshot exceeds combined-text limit (64 MiB)")
+                    manifest.setdefault(path, {})[version] = data.decode("utf-8", errors="replace")
+    return {"files": manifest, "history": str(history), "head": head, "git": git_binary, "target": target}
 
 
 def call(data, name, arguments):
@@ -297,7 +311,7 @@ def call(data, name, arguments):
                 for path, versions in files.items()
                 for i, line in enumerate(versions.get("current", "").splitlines()) if term in line), 50))
     if name == "source_read":
-        if arguments["version"] not in ("current", "base"):
+        if arguments["version"] not in ("current", "base", "ancestor", "candidate"):
             raise ValueError("unknown source version")
         if arguments["path"] not in files or arguments["version"] not in files[arguments["path"]]:
             raise ValueError("not a bounded tracked regular blob")

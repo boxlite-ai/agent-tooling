@@ -78,6 +78,9 @@ chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH" CLAUDE_PROJECT_DIR="$scratch/repo"
 unset GH_REPO GH_HOST GIT_DIR GIT_WORK_TREE
 cd "$scratch/repo"
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$plugin/tests/lib/pr-target-fixture.sh"
+fixture_push_target "$FORK_TEST_BASE" upstream/project main alice/renamed-fork feature
 bash "$plugin/scripts/design-doc.sh" register https://github.com/example/repo/issues/1 >/dev/null
 hook() {
   jq -nc --arg command "$1" '{tool_input:{command:$command}}' \
@@ -104,14 +107,17 @@ check 'target options before draft retain summary check' "gh pr create --repo up
 check 'target options before draft retain privacy check' "gh pr create --repo upstream/project --head alice:feature --draft --body '$FORK_TEST_BODY Private chat: copied context.'" 'private context indicators'
 check 'target options before title' "gh pr create -R upstream/project -Halice:feature --title 'fix: resolve forks' --body '$FORK_TEST_BODY'" 'reviewed:'
 export FORK_TEST_REMOTE_BRANCH='feature/encoded#ref'
+fixture_push_target "$FORK_TEST_BASE" upstream/project "$FORK_TEST_BASE_REF" alice/renamed-fork "$FORK_TEST_REMOTE_BRANCH"
 check 'remote branch alias is encoded and matches local HEAD' "$draft -Rupstream/project --head alice:$FORK_TEST_REMOTE_BRANCH" ''
 export FORK_TEST_REMOTE_BRANCH=feature FORK_TEST_BASE_REF=release/next
+fixture_push_target "$FORK_TEST_BASE" upstream/project "$FORK_TEST_BASE_REF" alice/renamed-fork "$FORK_TEST_REMOTE_BRANCH"
 check 'explicit base overrides default branch' "$draft -Rupstream/project -Halice:feature -B=release/next" ''
 git config branch.feature.gh-merge-base release/next
 check 'configured base overrides default branch' "$draft -Rupstream/project -Halice:feature" ''
 git config --unset branch.feature.gh-merge-base
 export FORK_TEST_BASE_REF=main
 export FORK_TEST_REMOTE_BRANCH=remote-alias
+fixture_push_target "$FORK_TEST_BASE" upstream/project "$FORK_TEST_BASE_REF" alice/renamed-fork "$FORK_TEST_REMOTE_BRANCH"
 git config branch.feature.gh-merge-base release/next
 git config branch.remote-alias.gh-merge-base main
 check 'explicit remote alias selects its own base configuration' "$draft -Rupstream/project -Halice:remote-alias" ''
@@ -132,7 +138,9 @@ if [[ "${1:-}" == --reproducer ]]; then
   printf '%d passed, %d failed\n' "$pass" "$fail"; [[ "$fail" == 0 ]]; exit
 fi
 
+fixture_push_target "$FORK_TEST_BASE" upstream/project main alice/renamed-fork feature
 check 'renamed fork first resolves' "$draft -Rupstream/project -Halice:feature" ''
+FORK_TEST_OWNER=Alice check 'mixed-case fork owner' "$draft -Rupstream/project -HAlice:feature" ''
 touch "$FORK_TEST_MOVED"
 check 'moved head denies' "$draft -Rupstream/project -Halice:feature" 'Cannot determine'
 rm "$FORK_TEST_MOVED"

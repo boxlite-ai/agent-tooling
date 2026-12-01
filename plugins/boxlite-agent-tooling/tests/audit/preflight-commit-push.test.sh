@@ -21,6 +21,11 @@ HOOK="$REPO_ROOT/.agents/hooks/preflight-commit-push.sh"
 source "$REPO_ROOT/tests/lib/assert.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# These protocol tests have no PR target. Keep the developer's live remotes out of them.
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/gh"
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH"
 
 # Redirect the hook's audit-file lookup into TMP so tests don't touch the real
 # .agents/state/last-audit.json. The hook still uses git from the real repo for
@@ -71,7 +76,8 @@ stage_lib() {  # $1 = fake repo root
   # The prompts travel with the library: they are the text it loads, and the hook
   # treats a missing prompt document as an error rather than improvising one.
   cp -R "$REPO_ROOT/.agents/prompts/." "$1/.agents/prompts/"
-  cp "$REPO_ROOT/.agents/lib/"audit-*.sh "$REPO_ROOT/.agents/lib/"audit-*.jq "$1/.agents/lib/"
+  cp "$REPO_ROOT/.agents/lib/"audit-*.sh "$REPO_ROOT/.agents/lib/"audit-*.jq \
+    "$REPO_ROOT/.agents/lib/target-defects.jq" "$1/.agents/lib/"
 }
 
 hash_stdin() {

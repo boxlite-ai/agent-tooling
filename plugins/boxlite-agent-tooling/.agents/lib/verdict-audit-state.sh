@@ -1608,3 +1608,14 @@ verdict_audit_clear_cancellation_records() {  # canonical-cancellation-path
     }
   ' "$1"
 }
+
+verdict_audit_locked_directory() { # directory, command, arguments
+  # A dedicated directory vnode avoids recursive locking of the atomic writer's anchor.
+  perl -MFcntl=:DEFAULT,:flock -e '
+    my $path=shift; my @before=lstat($path); exit 1 unless @before && -d _ && !-l _;
+    sysopen(my $lock,$path,O_RDONLY) or exit 1;
+    my @opened=stat($lock); exit 1 unless "$before[0]:$before[1]" eq "$opened[0]:$opened[1]";
+    $SIG{ALRM}=sub { exit 1 }; alarm 30; flock($lock,LOCK_EX) or exit 1; alarm 0;
+    fcntl($lock,F_SETFD,0) or exit 1; exec @ARGV; exit 1;
+  ' "$@"
+}

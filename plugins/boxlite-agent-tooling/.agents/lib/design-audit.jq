@@ -4,6 +4,7 @@ include "audit-reflection-contract";
 include "audit-reconciliation";
 include "audit-loop";
 include "audit-recovery";
+include "target-defects";
 def da_keys: ["advisories","branch","content_sha256","extra","failures","findings",
   "overruled","reflection","root","stop","url","verdict"];
 def da_line: type == "string" and length >= 1 and length <= 500 and (test("[[:cntrl:]]") | not);
@@ -12,7 +13,9 @@ def da_empty($root; $branch):
   {root:$root, branch:$branch, url:"", content_sha256:"", verdict:"NONE", findings:[],
    advisories:[], failures:[], stop:"none", extra:false, reflection:null, overruled:[]};
 # Discard a verdict that cannot authorize work while keeping human overrules.
-def da_reset($root; $branch): . as $old | da_empty($root; $branch) | .overruled = $old.overruled;
+def da_reset($root; $branch): . as $old | da_empty($root; $branch) | .overruled = $old.overruled
+  | if ($old.target_defects // [] | length)>0 then
+      .url=$old.url | .target=$old.target | .target_defects=$old.target_defects else . end;
 # Provenance is supplied by the runner that owns the worker's output channel.
 def da_worker_provenance($role):
   . as $record | .worker_provenance |
@@ -27,7 +30,8 @@ def da_worker_provenance($role):
   and (if $role == "auditor" then .verdict_task_id == ""
     else (.verdict_task_id | type == "string" and test("^[0-9a-f]{32}$")) end);
 def da_valid:
-  (del(.deadline_review,.worker_provenance,.progress,.recovery_state) | keys) == da_keys
+  (del(.deadline_review,.worker_provenance,.progress,.recovery_state,.target_defects,.target) | keys) == da_keys
+  and (.target as $target | (.target_defects // []) | target_defects_valid([$target]))
   and (.progress == null or (.progress | audit_loop_view_valid))
   and (.recovery_state | audit_recovery_valid)
   and (.recovery_state.shrink == null or (.recovery_state.shrink.original_design | type == "string" and length > 0))
@@ -87,7 +91,7 @@ def da_request($root; $url; $digest; $history):
      + (.overruled | map("overruled: " + .)) else [] end),
    findings:(if .verdict == "FAIL" and .url == $url and .content_sha256 == $digest
      then .findings else [] end),
-   open_findings:da_open_findings,
+   open_findings:da_open_findings, prior_target_defects:(if .url==$url then .target_defects // [] else [] end),
    fails:(.failures | length), stop, blocked:da_blocked, reflection_due:da_reflection_due,
    recovery:(da_effective_progress | audit_loop_classify),
    recovery_action:(if $live then da_recovery_action else "none" end),
@@ -95,7 +99,9 @@ def da_request($root; $url; $digest; $history):
    redesign:da_redesign($digest), history_hash:$history, failure_ids:.failures};
 # Ordinary reviews retain original progress; recovery decisions affect a copied view.
 def da_record($v; $url; $digest):
-  if da_blocked then error("the research loop stopped for the human; their decision comes first")
+  if .url==$url and ((.target_defects // []) as $old | $v | reassesses_target_defects($old) | not)
+    then error("reassess each prior target defect with its stable ID and evidence")
+  elif da_blocked then error("the research loop stopped for the human; their decision comes first")
   elif da_reflection_due then error("submit the reflection before this audit: design-doc.sh reflect")
   elif da_redesign($digest) then error("Redesign needs a fresh draft; this content already failed")
   else
@@ -114,6 +120,7 @@ def da_record($v; $url; $digest):
             then "early" else "none" end)
       end
     | .url = $url | .content_sha256 = $digest | .advisories = $v.advisories
+    | .target_defects=($v.target_defects // []) | .target=$v.target
     | .overruled = $overruled | .extra = false | .reflection = null | .progress=$progress
     | del(.deadline_review) | if $v.deadline_review != null then . + {deadline_review:$v.deadline_review} else . end
   end;

@@ -18,6 +18,8 @@ source "$plugin_root/.agents/lib/concise-writing.sh" || exit 2
 source "$plugin_root/.agents/lib/design-doc.sh" || exit 2
 case "${1:-}:$#" in
   register:2) design_doc_binding bind "$PWD" "$2" ;;
+  draft:1) design_doc_binding draft "$PWD" ;;
+  confirm:2) design_doc_binding confirm "$PWD" "$2" ;;
   check:1) design_doc_binding check "$PWD" ;;
   run:1)
     if design_doc_binding edit "$PWD" >/dev/null 2>&1; then
@@ -52,5 +54,5 @@ case "${1:-}:$#" in
   log:1) design_doc_log_store "$PWD" ;;
   show:1) design_doc_show "$PWD" ;;
   show:2) design_doc_show "$2" ;;
-  *) printf 'usage: design-doc.sh register <URL> | check | run | shrink FILE | log < research-log.md | reflect < reflection.json | show [repo-root]\n' >&2; exit 2 ;;
+  *) printf 'usage: design-doc.sh register <URL> | draft < design.md | confirm <URL> | check | run | shrink FILE | log < research-log.md | reflect < reflection.json | show [repo-root]\n' >&2; exit 2 ;;
 esac

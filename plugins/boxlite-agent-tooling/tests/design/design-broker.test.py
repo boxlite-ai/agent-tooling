@@ -49,6 +49,14 @@ class SourceBoundary(unittest.TestCase):
             self.assertNotIn("link", source["files"])
             self.assertEqual(broker.call(data, "source_read", {"path": "source.txt", "version": "current"}), "current unstaged version\n")
             self.assertEqual(broker.call(data, "source_read", {"path": "source.txt", "version": "base"}), "second committed version\n")
+            # A review against the first commit must see the destination's implementation.
+            release_cache = root / "release-cache"
+            release_cache.mkdir()
+            target = {"repo": "example/project", "ref": "release", "tip": first,
+                      "ancestor": first, "candidate": second}
+            release = broker.sources(repo, release_cache, shutil.which("git"), target)
+            self.assertEqual(broker.call({"sources": release}, "source_read",
+                                         {"path": "source.txt", "version": "base"}), "first tracked version\n")
             self.assertEqual(broker.call(data, "source_search", {"query": "unstaged"})[0]["path"], "source.txt")
             # Poison repository-local history after capture; the broker uses clean metadata.
             (repo / ".git/info/grafts").write_text(second + "\n")

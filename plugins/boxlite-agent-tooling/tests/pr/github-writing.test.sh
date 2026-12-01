@@ -27,6 +27,9 @@ GH
 chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH" CLAUDE_PROJECT_DIR="$scratch/repo"
 cd "$scratch/repo" || exit 2
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$PLUGIN/tests/lib/pr-target-fixture.sh"
+fixture_push_target
 bash "$PLUGIN/scripts/design-doc.sh" register https://github.com/example/repo/issues/123 >/dev/null
 
 check() {

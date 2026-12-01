@@ -78,11 +78,14 @@ def installed_policy():
     if path.is_symlink() or not stat.S_ISREG(status.st_mode) or status.st_mode & 0o022 or status.st_size > 32768:
         raise ValueError("unsafe installed worker policy")
     policy = json.loads(path.read_bytes())
-    if not isinstance(policy, dict) or set(policy) - {"versions", "models", "executables", "authentication", "offline_research", "private_identifiers"}:
+    if not isinstance(policy, dict) or set(policy) - {"versions", "models", "executables", "authentication", "offline_research", "private_identifiers", "draft_disclosures"}:
         raise ValueError("invalid installed worker policy")
     # `versions` and `models` are optional pins; without them, run-time isolation checks admit
     # any release and each CLI picks its own default model (design #643).
     versions, models = policy.get("versions", {}), policy.get("models", {})
+    grants = policy.get("draft_disclosures", [])
+    if not isinstance(grants, list) or not all(isinstance(item, str) and re.fullmatch("[a-f0-9]{64}", item) for item in grants):
+        raise ValueError("invalid draft disclosure grants")
     if (not isinstance(versions, dict) or set(versions) - {"codex", "claude"}
             or not isinstance(models, dict) or set(models) - {"codex", "claude"}):
         raise ValueError("invalid qualified host profile")
@@ -106,6 +109,10 @@ def snapshot(value):
     framed = b"design-worker-snapshot-v1\0"
     for part in (body.encode(), b"1" if present else b"0", log.encode()):
         framed += len(part).to_bytes(8, "big") + part
+    if "target" in value:
+        framed += b"target\0" + encoded(value["target"])
+    if "draft" in value or "target" in value:
+        identity = probe.digest(framed)
     return {**value, "content_sha256": identity, "snapshot_sha256": probe.digest(framed)}
 
 
@@ -273,7 +280,13 @@ def result_schema(role):
 
     properties = {"content_sha256": {"type": "string"}}
     if role == "auditor":
+        git_schema = json.loads((PLUGIN / ".agents/hooks/audit/commit-push-audit.schema.json").read_bytes())
+        defect = git_schema["$defs"]["target_defect"]
+        for field, rule in defect["properties"].items():
+            if "$ref" in rule:
+                defect["properties"][field] = {"type":"string","minLength":1,"maxLength":500}
         properties.update({"verdict": {"type": "string", "enum": ["PASS", "FAIL"]},
+                           "target_defects":{"type":"array","maxItems":32,"items":defect},
                            "findings": lines("findings"), "advisories": lines("advisories")})
     elif role == "referee":
         properties["decisions"] = {"type": "array", "items": {"type": "object", "properties": {
@@ -339,7 +352,7 @@ def task_text(captured, role, deadline, research):
     request = captured["request"]
     record = {"repo_root": captured["root"], "design_url": captured["url"],
               "content_sha256": captured["snapshot"]["content_sha256"]}
-    record.update({key: request.get(key, []) for key in ("prior_findings",)} if role == "auditor" else
+    record.update({key: request.get(key, []) for key in ("prior_findings","prior_target_defects")} if role == "auditor" else
                   {key: request.get(key, []) for key in ("verdict", "findings", "advisories")})
     shrink = captured["state"].get("recovery_state", {}) or {}
     if role == "auditor" and (shrink.get("referee") or {}).get("result"):
@@ -397,7 +410,14 @@ def run(root, host, phase):
         return
     with tempfile.TemporaryDirectory(prefix="design-worker-") as temporary:
         directory = Path(temporary).resolve()
-        source = probe.sources(root, directory, git)
+        source = probe.sources(root, directory, git, captured["snapshot"].get("target"))
+        if captured["url"].startswith("draft:"):
+            grant = probe.digest(encoded({"host": host, "role": role, "worker": worker_hash,
+                                         "policy": {k: v for k, v in policy.items() if k != "draft_disclosures"},
+                                         "capture": captured, "files": source["files"],
+                                         "history_head": source["head"]}))
+            if grant not in policy.get("draft_disclosures", []):
+                raise ValueError(f"draft disclosure pending for {host} {role}; evidence digest: {grant}")
         if time.monotonic() > setup:
             raise ValueError("worker setup exceeded 30 seconds")
         cutoff = time.monotonic() + timeout
@@ -411,7 +431,9 @@ def run(root, host, phase):
                 PLUGIN / ".agents/hooks/design-worker-group.sh", PLUGIN / ".agents/hooks/design-worker-state.sh",
                 PLUGIN / ".agents/lib/design-doc.sh", PLUGIN / ".agents/lib/design-audit.jq",
                 PLUGIN / ".agents/lib/design-result.jq", PLUGIN / ".agents/lib/design-result-limits.json",
-                PLUGIN / ".agents/lib/audit-recovery.jq", PLUGIN / ".agents/lib/audit-loop.jq"]
+                PLUGIN / ".agents/lib/audit-recovery.jq", PLUGIN / ".agents/lib/audit-loop.jq",
+                PLUGIN / "scripts/audit-target.py", PLUGIN / "scripts/design-draft.py",
+                PLUGIN / ".agents/lib/target-defects.jq", PLUGIN / ".agents/hooks/audit/commit-push-audit.schema.json"]
         pins += list((PLUGIN / ".agents/prompts/audit").glob("design-*.md"))
         pins += list((PLUGIN / ".claude/agents").glob("design-*.md"))
         pins += [PLUGIN / ".agents/skills" / skill / "SKILL.md" for skill in

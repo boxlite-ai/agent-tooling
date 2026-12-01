@@ -140,6 +140,15 @@ prepare_file_publication() {
 }
 
 publish_checked_pr() {
+  if [[ "${protected_size_args[0]:-}" == create ]]; then
+    if ! verdict_audit_read_json_snapshot "$repo_root/.agents/state/push-audit-targets.json" |
+        sed '1d' | jq -e --argjson pr "$current_target" 'any(.[];
+          .host==($pr.host|ascii_downcase) and .candidate==$pr.head and .tip==$pr.base and .ref==$pr.base_ref
+          and .repo==($pr.repo|ascii_downcase) and (.head_repo|split("/")[0]|ascii_downcase)==($pr.head_ref|split(":")[0]|ascii_downcase)
+          and .head_ref==($pr.head_ref|split(":")[1]))' >/dev/null; then
+      deny 'The selected PR base needs a push audit of this head against the same repository, branch and tip. For an unchanged head, configure agent-tooling.review-published-ref with the remote head branch, then retry git push.'
+    fi
+  fi
   (( publish_file )) || return 0
   local arg output url status=0 gh_status checkout
   for arg in "${publish_args[@]}"; do

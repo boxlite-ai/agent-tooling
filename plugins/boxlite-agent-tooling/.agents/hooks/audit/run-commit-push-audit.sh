@@ -25,6 +25,7 @@ audit_tmp_dir=""
 candidate_tree=""
 api_base=""
 api_source=null
+targets='[]'
 api_report=""
 api_report_sha256=""
 api_checker="$tooling_root/scripts/api-compatibility.sh"
@@ -90,6 +91,8 @@ source "$tooling_root/.agents/lib/audit-diagnostics.sh" || exit 2
 source "$tooling_root/.agents/lib/audit-process-group.sh" || exit 2
 # shellcheck source=../../lib/commit-push-evidence.sh
 source "$tooling_root/.agents/lib/commit-push-evidence.sh" || exit 2
+# shellcheck source=../../lib/audit-target.sh
+source "$tooling_root/.agents/lib/audit-target.sh" || exit 2
 
 # Without subagent.sh, a check below fails the audit and names the file before the
 # timeout is first used.
@@ -229,9 +232,10 @@ write_audit() {
     --arg verdict "$verdict" \
     --argjson findings "$findings_payload" \
     --argjson advisories "$advisories_payload" \
-    --argjson api_source "$api_source" \
+    --argjson api_source "$api_source" --argjson targets "$targets" \
     '{branch:$branch, head:$head, command_kind:$command_kind, diff_hash:$diff_hash, command_hash:$command_hash, commit_subject_hash:$commit_subject_hash, verdict:$verdict, findings:$findings, advisories:$advisories}
-     + if $api_source == null then {} else {api_source:$api_source} end' \
+     + if $api_source == null then {} else {api_source:$api_source} end
+     + if ($targets|length)>0 then {targets:$targets} else {} end' \
     | verdict_audit_write_atomic_identity "$audit_file")" || {
       printf 'run-commit-push-audit: could not publish audit state safely.\n' >&2
       exit 2
@@ -478,6 +482,7 @@ run_local_checks() {  # private raw audit snapshot
 
 run_local_audit() {
   prepare_audit_source
+  [[ "$targets" == '[]' ]] || write_fail 'Target comparison requires an independent auditor.'
   if [[ -n "$api_report" ]] \
      && ! bash "$api_checker" verify-evidence "$api_report" "$api_report_sha256" \
        | jq -e '.status == "NOT_APPLICABLE"' >/dev/null; then
@@ -602,6 +607,8 @@ prepare_audit_source() {
     write_fail "Internal: missing or stale pre-push audit context for pushed diff"
   fi
   if [[ "$head" != '?' ]]; then
+    targets="$(audit_targets "$tooling_root" "$repo_root" "$kind" "$branch" "$head" "$push_diff_hash_from_command")" ||
+      write_fail 'Cannot bind the target comparison to the audit input'
     api_base="$(resolve_api_audit_base)" \
       || write_fail "Could not bind the OpenAPI comparison base"
     if [[ -n "$api_base" ]]; then
@@ -655,6 +662,10 @@ build_audit_context() {  # exact raw source file
     commit)
       printf '## Sanitized staged diff\n'
       commit_push_redact_diff < "$raw_source_file"
+      if [[ "$targets" != '[]' ]]; then
+        python3 -I "$tooling_root/scripts/audit-integration.py" "$repo_root" "$(jq -c '.[0]' <<<"$targets")" "$candidate_tree" |
+          commit_push_redact_diff || return 1
+      fi
       ;;
     push)
       printf '## Commit subjects on origin/main..HEAD as JSON strings\n'
@@ -723,6 +734,8 @@ audit_source_is_current() {
 build_prompt() {  # evidence file, evidence sha256
   local evidence_file="$1" evidence_hash="$2"
   local command_json audit_context audit_criteria redacted_command command_bytes
+  local previous
+  previous="$(audit_target_defect_history "$repo_root" "$targets")" || return 1
   local target_command_truncated=false
   command_bytes="$(LC_ALL=C printf '%s' "$command" | wc -c | tr -d ' ')"
   redacted_command="$(printf '%s' "$command" | commit_push_redact_text)"
@@ -750,7 +763,7 @@ build_prompt() {  # evidence file, evidence sha256
     --argjson target_command_bytes "$command_bytes" \
     --arg operation_kind "$kind" \
     --arg repo_root "$repo_root" \
-    --arg index_tree "$candidate_tree" \
+    --arg index_tree "$candidate_tree" --argjson targets "$targets" --argjson previous "$previous" \
     --argjson api_source "$api_source" \
     --arg api_report "$api_report" \
     --arg api_report_sha256 "$api_report_sha256" \
@@ -761,7 +774,7 @@ build_prompt() {  # evidence file, evidence sha256
     '{target_command:$target_command,
       target_command_truncated:$target_command_truncated,
       target_command_bytes:$target_command_bytes,
-      operation_kind:$operation_kind, repo_root:$repo_root, index_tree:$index_tree,
+      operation_kind:$operation_kind, repo_root:$repo_root, index_tree:$index_tree,targets:$targets,prior_target_defects:$previous,
       api_source:$api_source, api_report:$api_report, api_report_sha256:$api_report_sha256,
       expected_branch:$expected_branch, parent_session_id:$parent_session_id,
       parent_host:$parent_host, audit_started_at:$audit_started_at}')"
@@ -770,6 +783,9 @@ build_prompt() {  # evidence file, evidence sha256
      || [[ "$audit_criteria" != *[![:space:]]* ]]; then
     printf 'Internal: cannot load nonempty commit-push-criteria prompt\n' >&2
     return 1
+  fi
+  if [[ "$targets" != '[]' ]]; then
+    audit_criteria+=$'\n'"$(subagent_prompt audit/target-attribution "$tooling_root")" || return 1
   fi
   if ! subagent_prompt audit/commit-push-runner "$tooling_root" \
          "audit_criteria=${audit_criteria}" \
@@ -814,8 +830,9 @@ normalize_agentic_output() {
   if [[ -z "${raw_json//[[:space:]]/}" ]]; then
     write_fail "Internal: Codex audit produced no output at all; the auditor exited without writing a result, so check its process limits and CLI availability rather than its answer"
   fi
-  normalized_output="$(printf '%s' "$raw_json" | jq -ecs -L "$tooling_root/.agents/lib" '
+  normalized_output="$(printf '%s' "$raw_json" | jq -ecs --argjson targets "$targets" -L "$tooling_root/.agents/lib" '
     include "audit-dossier";
+    map(del(.targets) + if ($targets|length)>0 then {targets:$targets} else {} end) |
     audit_dossier_normalize_git | with_entries(select(.value != null))
   ' 2>/dev/null || true)"
   if [[ -z "$normalized_output" ]]; then
@@ -1163,9 +1180,10 @@ prepare_audit_history() {  # sanitized evidence file; needs investigation_deadli
     || write_fail "Audit history requires recovery; inspect the reported state path and .agents/prompts/audit/audit-reflection.md"
   history_input="$(jq -nc --arg branch "$branch" --arg head "$head" --arg kind "$kind" \
     --arg diff "$diff_hash" --arg command "$command_hash" --arg subject "$bound_commit_subject_hash" \
-    --argjson deadline "$investigation_deadline" --rawfile evidence "$evidence_file" \
+    --argjson deadline "$investigation_deadline" --rawfile evidence "$evidence_file" --argjson targets "$targets" \
     '{binding:{branch:$branch,head:$head,command_kind:$kind,
-      diff_hash:$diff,command_hash:$command,commit_subject_hash:$subject},snapshot:{evidence:$evidence},deadline:$deadline}')"
+      diff_hash:$diff,command_hash:$command,commit_subject_hash:$subject},snapshot:{evidence:$evidence},deadline:$deadline}
+      | if ($targets|length)>0 then .binding.targets=$targets else . end')"
   history_id="$$-$(date +%s)-${RANDOM:-0}"
   history_request="$(audit_reflection_gate "$reflection_context" prepare "$history_id" "$history_input")" \
     || write_fail "Audit history requires recovery; inspect the reported state path and .agents/prompts/audit/audit-reflection.md"
