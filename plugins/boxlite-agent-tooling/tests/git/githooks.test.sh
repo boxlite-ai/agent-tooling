@@ -768,8 +768,9 @@ branch="$(git -C "$repo_root" branch --show-current)"
 head="$(git -C "$repo_root" rev-parse HEAD)"
 diff_hash="$(printf '%s\n' "$prompt" | sed -n 's/^Expected diff hash: //p')"
 command_hash="$(printf '%s\n' "$prompt" | sed -n 's/^Expected command hash: //p')"
-jq -nc --arg b "$branch" --arg h "$head" --arg dh "$diff_hash" --arg ch "$command_hash" \
-  '{branch:$b, head:$h, command_kind:"push", diff_hash:$dh, command_hash:$ch, commit_subject_hash:"", verdict:"PASS", findings:[], advisories:[]}' \
+targets="$(printf '%s\n' "$prompt" | sed -n '/^{"target_command":/p' | jq -c '.targets // []')"
+jq -nc --arg b "$branch" --arg h "$head" --arg dh "$diff_hash" --arg ch "$command_hash" --argjson targets "$targets" \
+  '{branch:$b, head:$h, command_kind:"push", diff_hash:$dh, command_hash:$ch, commit_subject_hash:"", verdict:"PASS", findings:[], advisories:[],targets:$targets}' \
   > "$output"
 if [[ -n "${CODEX_FAKE_DELAY:-}" ]]; then
   history="$(printf '%s\n' "$prompt" | sed -n 's/^History input JSON: //p')"
@@ -819,6 +820,46 @@ else
   eager_context=no
 fi
 check_eq "Codex push prompt keeps full diff and subjects lazy" "$eager_context" "no"
+(
+  cd "$R" || exit 1
+  chmod u+w push-evidence.txt
+  branch="${branch_ref#refs/heads/}"
+  git remote add published https://github.com/example/fork.git
+  git config "branch.$branch.agent-tooling-target-repo" example/upstream
+  git config "branch.$branch.gh-merge-base" release
+  git config --local agent-tooling.review-published-ref "$branch"
+  cat > "$R/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$4" in
+  repos/example/fork/git/ref/heads/*) sha="$(git rev-parse HEAD)" ;;
+  repos/example/upstream/pulls\?*) printf '[]'; exit ;;
+  repos/example/upstream/git/ref/heads/release) sha="$(git rev-parse HEAD~)" ;;
+  *) exit 1 ;;
+esac
+jq -nc --arg sha "$sha" '{object:{type:"commit",sha:$sha}}'
+GH
+  chmod +x "$R/bin/gh"
+  # Exercise the normal HTTPS Git entry point over the already populated local test remote.
+  mkdir "$R/transport"
+  cat > "$R/transport/git-remote-https" <<'TRANSPORT'
+#!/bin/sh
+exec "$FIXTURE_GIT_EXEC/git-remote-ext" "$1" "%S $FIXTURE_REMOTE"
+TRANSPORT
+  chmod +x "$R/transport/git-remote-https"
+  codex_push_lifecycle "$R" "git push published HEAD:$branch_ref"
+  env -i PATH="$R/bin:$PATH" HOME="$HOME" CODEX_SANDBOX=seatbelt CODEX_BIN="$R/bin/codex" \
+    GIT_EXEC_PATH="$R/transport" FIXTURE_GIT_EXEC="$(git --exec-path)" FIXTURE_REMOTE="$B" \
+    CODEX_FAKE_DELAY=0 BOXLITE_PR_WATCH=0 git push published "HEAD:$branch_ref" || exit 1
+  git config --unset agent-tooling.review-published-ref
+  jq -e --arg head "$(git rev-parse HEAD)" --arg base "$(git rev-parse HEAD~)" \
+    'length==1 and .[0].candidate==$head and .[0].tip==$base' .agents/state/push-audit-targets.json >/dev/null
+) > "$R/refresh.log" 2>&1
+refresh_status=$?
+if [[ "$refresh_status" != 0 ]]; then
+  cat "$R/refresh.log" >&2
+  jq -c '{verdict,findings,targets}' "$R/.agents/state/last-audit.json" >&2
+fi
+check_eq "published head can refresh its target review with empty pre-push stdin" "$refresh_status" 0
 rm -rf "$R" "$B"
 
 R="$(setup)"

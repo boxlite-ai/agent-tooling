@@ -526,7 +526,8 @@ prepare_audit_attempt() {  # task input JSON -> task input JSON with attempt fie
   audit_worker_idle || return 2
   binding="$(jq -nc --arg branch "$branch" --arg head "$head" --arg kind "$kind" \
     --arg diff "$diff_hash" --arg command "$(printf '%s' "$audit_target_command" | verdict_audit_sha256)" \
-    '{branch:$branch,head:$head,command_kind:$kind,diff_hash:$diff,command_hash:$command}')" || return 2
+    --argjson targets "$targets" '{branch:$branch,head:$head,command_kind:$kind,diff_hash:$diff,command_hash:$command}
+      + if ($targets|length)>0 then {targets:$targets} else {} end')" || return 2
   if [[ "$kind" == commit ]]; then
     tree="$(git -C "$repo_root" write-tree)" || return 2
   else
@@ -552,6 +553,14 @@ prepare_audit_attempt() {  # task input JSON -> task input JSON with attempt fie
 
 audit_instruction() {
   local input="$task_input_json" task instruction
+  local audit_criteria="$audit_criteria"
+  if [[ "${targets:-[]}" != '[]' ]]; then
+    local previous
+    previous="$(audit_target_defect_history "$repo_root" "$targets")" || return 2
+    input="$(jq -c --arg targets "$targets" --arg previous "$previous" \
+      '. + {targets_json:$targets,prior_target_defects_json:$previous}' <<<"$input")" || return 2
+    audit_criteria+=$'\n'"$(subagent_prompt audit/target-attribution "$tooling_root")" || return 2
+  fi
   if [[ -n "$compatibility_base" ]]; then
     local candidate="$head"
     if [[ "$kind" == commit ]]; then candidate="$(git -C "$repo_root" write-tree)" || return 2; fi
@@ -722,6 +731,10 @@ validate_audit() {
   audit_command_hash="$(printf '%s' "$audit_document" | jq -r '.command_hash')"
   audit_commit_subject_hash="$(printf '%s' "$audit_document" | jq -r '.commit_subject_hash')"
   audit_verdict="$(printf '%s' "$audit_document" | jq -r '.verdict')"
+  if ! jq -e --argjson current "$targets" '(.targets // [])==$current' <<<"$audit_document" >/dev/null; then
+    rm -f "$audit_selection"
+    deny_with_audit 'PR target changed since the audit. Reassess inherited findings against the current destination.'
+  fi
   local api_candidate="$head"
   if [[ -n "$compatibility_base" && "$kind" == commit ]]; then
     api_candidate="$(git -C "$repo_root" write-tree)" || api_candidate=''
@@ -791,9 +804,10 @@ Re-audit is required."
     fi
   fi
 
-  # `findings` blocks, `advisories` never does. Two arrays rather than a per-finding
-  # severity: a severity field would need a default, and a wrong default downgrades
-  # real findings.
+  if [[ "$targets" != '[]' && "$audit_verdict" != REFEREE ]]; then
+    audit_target_defect_history "$repo_root" "$targets" "$audit_document" >/dev/null ||
+      deny_with_audit "The dossier must reassess previously recorded target defects."
+  fi
   advisories="$(printf '%s' "$audit_document" \
     | jq -r '.advisories[] | "  ~ " + .' 2>/dev/null || echo '')"
 
@@ -879,6 +893,10 @@ Read them, then reassess each finding with current evidence; a code change or ne
     fi
   fi
   rm -f "$audit_selection"
+
+  if [[ "$kind" == push && "$audit_verdict" == PASS && "$targets" != '[]' ]]; then
+    printf '%s\n' "$targets" | verdict_audit_write_atomic "$repo_root/.agents/state/push-audit-targets.json" || return 2
+  fi
   break
   done
 
@@ -986,6 +1004,11 @@ if [[ -z "${GITHOOK_DELEGATED:-}" ]]; then
 fi
 
 compatibility_checker="$tooling_root/scripts/api-compatibility.sh"
+# shellcheck source=../lib/audit-target.sh
+source "$lib_dir/audit-target.sh" || library_failure "$lib_dir/audit-target.sh"
+targets="$(audit_targets "$tooling_root" "$repo_root" "$kind" "$branch" "$head" "$push_diff_hash_from_command")" ||
+  block_git recover 'Cannot verify the push target evidence.' \
+    'Retry the Git operation with fresh ref updates.' 'The stored push context matches its digest.'
 compatibility_base=''
 resolve_compatibility_base() {
   if [[ "$kind" == push ]]; then

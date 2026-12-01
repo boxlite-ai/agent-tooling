@@ -46,7 +46,7 @@ commit_audit_receipt_write() {  # repo-root parent tree subject-hash [api-base]
   mkdir -p "$(dirname "$path")" 2>/dev/null || return 1
   jq -nc --arg parent "$parent" --arg tree "$tree" \
     --arg subject_hash "$subject_hash" --arg api_base "${5:-}" --argjson created_at "$(date +%s)" \
-    '{schema:1, parent:$parent, tree:$tree, subject_hash:$subject_hash,
+    --argjson target "${6:-null}" '{schema:2, target:($target | del(.candidate)), parent:$parent, tree:$tree, subject_hash:$subject_hash,
       created_at:$created_at} + if $api_base == "" then {} else {api_base:$api_base} end' \
     | verdict_audit_write_atomic "$path"
 }
@@ -68,8 +68,8 @@ commit_audit_receipt_claim() {  # repo-root parent tree subject-hash [api-base]
   # commit yields no output and fails the bound check below.
   created_at="$(printf '%s' "${snapshot#*$'\n'}" \
     | jq -r --arg parent "$parent" --arg tree "$tree" \
-        --arg subject_hash "$subject_hash" --arg api_base "${5:-}" '
-          if type == "object" and .schema == 1
+        --arg subject_hash "$subject_hash" --arg api_base "${5:-}" --argjson target "${6:-null}" '
+          if type == "object" and .schema == 2 and has("target") and .target == ($target | del(.candidate))
              and .parent == $parent and .tree == $tree
              and .subject_hash == $subject_hash
              and (.api_base // "") == $api_base

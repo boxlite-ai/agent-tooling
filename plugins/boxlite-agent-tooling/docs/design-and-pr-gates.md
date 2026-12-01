@@ -46,6 +46,56 @@ Invalid results publish no verdict or advice; the runner keeps its bounded diagn
 Both shared files join the worker's pinned inputs; edits during a review invalidate publication.
 Stored audit-state predicates enforce the fixed 1–500-character/50-item audit contract; these internal limits are not configuration options.
 
+### Local design drafts
+
+Register an unpublished revision from the worktree root:
+
+```sh
+bash "$plugin/scripts/design-doc.sh" draft < design.md
+bash "$plugin/scripts/design-doc.sh" log < research-log.md
+```
+
+The first command prints the editable file under `.agents/state/design-drafts/`. Its ID belongs to the worktree and branch. Edit that file for subsequent revisions, reflection and Shrink.
+
+The worker has an empty public research cache for local drafts.
+
+Before sharing material, review the exact draft, research log, source files, candidate commit history and prior results for the configured host and role. The worker reports their evidence digest before launch.
+
+An operator can add the approved digest to `draft_disclosures` in the installed design worker policy. The advisor receives a separate grant.
+
+After a PASS with advice or a human Overrule, publish the exact text. Run `design-doc.sh confirm <URL>` and verify with `design-doc.sh check`. A terminal newline changes the revision.
+
+For Notion, use the provider's plain top-level rendering. Changed text, log, authority or verified target requires a matching review and publication.
+
+### Comparing against a PR target
+
+For a branch named `topic` targeting `release` before its PR exists, declare the destination:
+
+```sh
+git config branch.topic.agent-tooling-target-repo example/project
+git config branch.topic.gh-merge-base release
+```
+
+The resolver checks open PRs for the exact fork and head ref. An ambiguous result or conflicting declaration leaves attribution unavailable.
+
+Candidate history starts at the unique merge base. The target tip supplies baseline behavior.
+
+Git audits compare both histories and the integrated candidate using a private Git object directory. Commit review includes the index tree. A conflict or unavailable comparison prevents a target-dependent exemption.
+
+Each separately recorded target defect retains its severity, ID, evidence for both revisions and acceptance rationale.
+
+The push audit binds each branch update to its destination. PR creation checks the audited head, base ref, repository and observed tip immediately before submission. GitHub can advance the base after that check.
+
+If the base moves while the published head stays unchanged, request a fresh audit for that remote branch:
+
+```sh
+git config --local agent-tooling.review-published-ref topic
+git push origin HEAD:refs/heads/topic
+git config --unset agent-tooling.review-published-ref
+```
+
+On an up-to-date push, the hook verifies the published commit before and after reviewing its integration with the new base.
+
 ### Research log
 
 The research log stays out of the design, which is for human reviewers:
@@ -171,7 +221,7 @@ A design finding repeats when its exact line returns; a history gate counts any 
 | Edited content, same URL | Carry last FAIL's findings into the next task. |
 | Converging FAIL: fewer blocking findings than the previous FAIL | Require reflection matching `.agents/lib/audit-reflection-contract.jq`, then audit again without a question. |
 | Eligible stalled high-only FAIL with an unused referee | Reserve one fresh referee; ordinary audit authority remains required. |
-| Eligible churning high-only FAIL with an unused Shrink | Reserve a smaller local draft; approved publication and complete ordinary review remain required. |
+| Eligible churning high-only FAIL with an unused Shrink | Revise the registered draft or update the registered URL, record the reservation, and repeat ordinary review. |
 | Non-converging FAIL without automatic recovery, eighth FAIL, or FAIL after reflection choice | Stop as INCOMPLETE and ask for a human decision. |
 | Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. |
 | Reflect again | Require reflection, then permit one more audit. |
@@ -283,7 +333,9 @@ flowchart LR
     C --> D[Capture design and log]
     D -->|Audit, advice, referee| E[Freeze tracked source and launch fresh worker]
     D -->|Shrink| H[Reserve local design draft]
-    H --> I[Approved publication and complete ordinary review]
+    H -->|Local draft| I[Record revised draft for ordinary review]
+    H -->|Registered URL| J[Update provider and record revision]
+    J --> D
     I --> D
     E --> F[Validate result under clone transaction]
     F --> G[Atomic result plus consumed task ID]

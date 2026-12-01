@@ -43,7 +43,9 @@ if [[ "$is_agent" == 1 ]]; then
     local parent tree
     parent="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null)" || return 0
     tree="$(git -C "$repo_root" write-tree 2>/dev/null)" || return 0
-    commit_audit_receipt_write "$repo_root" "$parent" "$tree" "$1" "$api_base" 2>/dev/null || true
+    local target
+    target="$(jq -c '.targets[0] // null' "$audit_file")" || return 1
+    commit_audit_receipt_write "$repo_root" "$parent" "$tree" "$1" "$api_base" "$target" 2>/dev/null || true
   }
 
   validate_override_handoff() {
@@ -102,6 +104,12 @@ if [[ "$is_agent" == 1 ]]; then
   fi
   if [[ "$audit_kind" == commit ]]; then
     api_head="$(git -C "$repo_root" rev-parse --verify --quiet HEAD)" || api_head=''
+    # shellcheck source=../.agents/lib/audit-target.sh
+    source "$tooling_root/.agents/lib/audit-target.sh" || exit 1
+    targets="$(audit_targets "$tooling_root" "$repo_root" commit "$(git -C "$repo_root" branch --show-current)" "$api_head")" || exit 1
+    jq -e --argjson targets "$targets" '(.targets // [])==$targets' "$audit_file" >/dev/null || {
+      printf 'PR comparison target changed after the commit audit.\n' >&2; exit 1;
+    }
     api_base=''
     api_tree=''
     if [[ -n "$api_head" ]]; then

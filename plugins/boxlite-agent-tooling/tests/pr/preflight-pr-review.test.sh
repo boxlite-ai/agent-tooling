@@ -36,6 +36,9 @@ REVIEW_STATE="$TMP/.agents/state/pr-review-request.json"
 git init -q -b feature "$TMP/repo"
 git -C "$TMP/repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m fixture
 cd "$TMP/repo" || exit 1
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$REPO_ROOT/tests/lib/pr-target-fixture.sh"
+fixture_push_target
 BRANCH="$(git branch --show-current)"
 HEAD_SHA="$(git rev-parse HEAD)"
 mkdir "$TMP/gh-bin"

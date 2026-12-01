@@ -67,7 +67,8 @@ See [progress diagnostics](.agents/hooks/audit/state.md#progress-diagnostics) fo
 
 The design gate stores recovery reservations in its audit record under the existing clone-wide transaction.
 One fresh owned referee can recheck repeated high findings; its evidence changes an overlay without replacing the ordinary FAIL.
-One Shrink reservation captures the original design and findings before requesting a local draft, followed by approved publication and complete ordinary review.
+
+Shrink preserves the design and findings for another ordinary review. Revise a registered draft locally and publish its approved revision before implementation. URL-backed designs update the provider before re-review.
 
 See [design recovery ownership](.agents/hooks/audit/state.md#design-recovery-ownership) for bindings, interruption, and authority boundaries.
 
@@ -112,7 +113,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Turn dossier | Branch, HEAD, tree, generation, session, epoch; stale/mismatched evidence discards into fresh detection. |
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
 | Receipt | Parent, tree, subject; never diff hash alone. |
-| Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
+| Design verdict | Root, branch, URL or worktree draft ID, reviewed content and verified target. Automatic results bind worker provenance and advisor task. Draft edits outside the registered file require an exact live publication. |
 | Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants
@@ -122,7 +123,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Verdict | Gates never author verdicts; consumed PASS/advisories stay out of model input; advisories reach humans only. |
 | Turn | Never judge a message twice; stale/parked evidence cannot approve later claims; incomplete refresh cannot erase failure. |
 | Design | Editor/patch edits require live PASS plus advice or human overrule; only authenticated reply routes record choices. |
-| Git | Humans remain exempt; receipts bind parent/tree; session/plugin version disagreement requires reload. |
+| Git | Humans remain exempt. Commit receipts bind parent, tree, subject and comparison target. The PR gate matches the audited push destination, head and base tip. Session/plugin version disagreement requires reload. |
 | Retry | Timeouts permit reflected review, never approval; preserve failed cycles and candidate-bound execution proof. |
 | Override | `.agents/lib/auditor-override-state.sh` records `OVERRIDDEN BY USER`, never PASS, prompt-scoped and ≤1 hour. |
 | Host/config | Closed Codex event set; declared host/root precedence; invalid hold denies; `.agents/state/` stays ignored. |

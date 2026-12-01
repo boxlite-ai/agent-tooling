@@ -59,9 +59,35 @@ source "$plugin_root/.agents/lib/reply-summary.sh" || deny 'writing checks unava
 source "$plugin_root/.agents/lib/concise-writing.sh" || deny 'summary check unavailable'
 # shellcheck source=../lib/design-doc.sh
 source "$plugin_root/.agents/lib/design-doc.sh" || deny 'document verifier unavailable'
+if [[ "$targets" == *design-drafts*.md && "$targets" != *$'\n'* ]]; then
+  draft="$(design_doc_binding draft-path "$cwd" 2>/dev/null)" || draft=''
+  target="$targets"
+  case "$(uname -s)" in
+    MSYS*|MINGW*|CYGWIN*)
+      target="${target//\\//}"
+      case "/$target/" in */./*|*/../*) target='' ;; esac
+      if [[ -n "$target" ]]; then
+        [[ "$target" == /* || "$target" == [a-zA-Z]:/* ]] || target="$cwd/$target"
+        target="$(cygpath -am -- "$target")" || target=''
+        draft="$(cygpath -am -- "$draft")" || draft=''
+      fi ;;
+    *) [[ "$target" == /* ]] || target="$cwd/$target" ;;
+  esac
+  if [[ -n "$draft" && "$target" == "$draft" ]]; then
+    case "$tool" in
+      Edit|MultiEdit|Write) exit 0 ;;
+      apply_patch)
+        # Only one update header can name the draft. A move or another file keeps the gate.
+        jq -e --arg target "$targets" '
+          [.tool_input.command | splits("\n") | select(startswith("*** "))]
+            == ["*** Begin Patch","*** Update File: "+$target,"*** End Patch"]' <<<"$payload" >/dev/null && exit 0 ;;
+    esac
+  fi
+fi
 status=0
 request="$(design_doc_binding edit "$cwd")" || status=$?
 (( status != 0 )) || exit 0
+(( status != 4 )) || deny 'Confirm the reviewed local draft with design-doc.sh confirm <URL> before editing implementation.'
 # shellcheck source=../lib/subagent.sh
 source "$plugin_root/.agents/lib/subagent.sh" || deny 'prompt loader unavailable'
 # shellcheck source=../lib/user-question.sh
@@ -117,6 +143,7 @@ design_decision() {
       status=0
       request="$(design_doc_binding edit "$cwd")" || status=$?
       (( status != 0 )) || exit 0
+      (( status != 4 )) || deny 'Confirm the overruled draft with design-doc.sh confirm <URL> before editing implementation.'
       (( status == 3 )) || deny 'audit request unreadable' ;;
     expired)
       approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
@@ -162,7 +189,7 @@ if [[ "$(jq -r .advice_due <<<"$request")" == true ]]; then
   message="$(user_question render "$plugin_root" design/advice-required \
     "verdict=$(jq -r .verdict <<<"$request")" "advisories=$(listed advisories)" "instruction=$instruction")" \
     || deny 'advice instruction unavailable'
-  block_reason=advice-due
+  block_reason='advice-due'
 elif [[ -n "$(listed findings)" ]]; then
   message="$(subagent_prompt design/audit-failed "$plugin_root" "findings=$(listed findings)" \
     "advice=$(listed advice)" "instruction=$instruction")" || deny 'audit instruction unavailable'

@@ -59,6 +59,9 @@ chmod +x "$scratch/bin/"{gh,perl}
 export PATH="$scratch/bin:$PATH" CODEX_THREAD_ID=codex-file-pr
 unset CLAUDE_CODE_SESSION_ID GH_HOST GH_REPO GIT_DIR GIT_WORK_TREE BOXLITE_PR_WATCH
 cd "$scratch/repo"
+# shellcheck source=../lib/pr-target-fixture.sh
+source "$plugin/tests/lib/pr-target-fixture.sh"
+fixture_push_target
 bash "$plugin/scripts/design-doc.sh" register "$FILE_PR_URL" >/dev/null
 hook="$plugin/.agents/hooks/preflight-pr-review.sh"
 launcher="$plugin/scripts/gh-pr.sh"

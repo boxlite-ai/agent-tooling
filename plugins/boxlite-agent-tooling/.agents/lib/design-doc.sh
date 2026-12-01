@@ -61,8 +61,14 @@ _design_doc_content_json() { # canonical provider URL -> JSON string, preserving
     response="$(_design_doc_http "Bearer $NOTION_TOKEN" "$endpoint/blocks/$identifier/children?page_size=100" \
       -H 'Notion-Version: 2025-09-03')" || return 1
     # Reject unread children; block types, not literal Markdown, define structure.
-    jq -ec 'select(.object == "list" and .has_more == false and
+    jq -ec --arg strict "${2:-}" 'select(.object == "list" and .has_more == false and
       all(.results[]; .has_children != true)) |
+      select($strict != "plain" or all(.results[]; .type as $t |
+        ($t | IN("heading_1","heading_2","heading_3","paragraph","code","bulleted_list_item","numbered_list_item")) and
+        (.[$t].color // "default")=="default" and (.[$t].is_toggleable // false)==false and
+        ($t!="code" or ((.code.caption // [])==[] and .code.language=="plain text")) and
+        all(.[$t].rich_text[]; .type=="text" and .href==null and .text.link==null and .plain_text==.text.content
+          and all((.annotations // {}) | to_entries[]; if .key=="color" then .value=="default" else .value==false end)))) |
       [.results[] | .type as $type | .[$type].rich_text // [] |
         map(.plain_text) | join("") | select(test("[^[:space:]]")) |
         if $type == "bulleted_list_item" or $type == "numbered_list_item" or $type == "to_do"
@@ -81,9 +87,19 @@ _design_doc_content() { # canonical URL -> provider rendering
   _design_doc_content_json "$1" | jq -er .
 }
 
-_design_doc_snapshot() { # root, URL -> exact payload and both content identities
-  local body record status=0 rendered
-  body="$(_design_doc_content_json "$2")" || return 1
+_design_doc_draft() {
+  python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/design-draft.py" "$@"
+}
+
+_design_doc_snapshot() { # root, source ID -> exact payload and both content identities
+  local body record status=0 rendered scripts target=null branch head
+  scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd -P)" || return 1
+  branch="$(_design_doc_context "$1")" || return 1
+  if [[ "$2" == draft:* ]]; then
+    body="$(_design_doc_draft read "$1" "$branch" "$2" | jq -ce .body)" || return 1
+  else
+    body="$(_design_doc_content_json "$2")" || return 1
+  fi
   jq -e 'type == "string" and length > 0 and length <= 32000 and index("\u0000") == null' \
     <<<"$body" >/dev/null || return 1
   rendered="$(jq -jr . <<<"$body")" || return 1
@@ -91,9 +107,14 @@ _design_doc_snapshot() { # root, URL -> exact payload and both content identitie
   record="$(_design_doc_log_record "$1" "$2")" || status=$?
   [[ "$status" == 0 || "$status" == 2 ]] || return 1
   [[ "$status" == 0 ]] || record='{"log":""}'
+  head="$(git -C "$1" rev-parse --verify HEAD 2>/dev/null)" &&
+    target="$(python3 -I "$scripts/audit-target.py" "$1" "$branch" "$head" 2>/dev/null)" || target=null
   jq -nc --argjson body "$body" --argjson record "$record" --argjson present "$((status == 0))" \
-    '{body:$body,log:$record.log,log_present:($present == 1)}' |
-    python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/design-worker.py" snapshot
+    --argjson target "$target" --arg source "$2" \
+    '{body:$body,log:$record.log,log_present:($present == 1)}
+      + (if $target != null then {target:$target} else {} end)
+      + (if ($source | startswith("draft:")) then {draft:$source} else {} end)' |
+    python3 -I "$scripts/design-worker.py" snapshot
 }
 
 # A leading TL;DR gives readers the short version, so the details may be dense.
@@ -112,6 +133,7 @@ design_doc_verify() { # URL -> SHA-256 of the verified content, only after a liv
 # A design's identity apart from its URL spelling: a Notion title slug, a `www` host, or a
 # dashed page ID names the same page, so they share one research log.
 _design_doc_id() { # canonical provider URL -> design ID
+  if [[ "$1" =~ ^draft:[0-9a-f]{64}$ ]]; then printf '%s' "$1"; return; fi
   if [[ "$1" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9][0-9]*)$ ]]; then
     printf 'github:%s#%s' "$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')" \
       "${BASH_REMATCH[2]}"
@@ -355,6 +377,9 @@ _design_doc_audit_update() { # verdict path, root, branch, URL, live SHA-256, fi
 
 _design_doc_audit_write() { # verdict path, root, branch, URL, live SHA-256, verdict JSON
   local verdict="$6"
+  verdict="$(_design_doc_jq -ce --argjson snapshot "$design_worker_snapshot" 'include "target-defects";
+    select((.target_defects // []) | target_defects_valid([$snapshot.target]))
+    | .target=$snapshot.target' <<<"$verdict")" || { _design_doc_error 'invalid target defect evidence'; return 1; }
   jq -e --arg digest "$5" '.content_sha256 == $digest' <<<"$verdict" >/dev/null || {
     _design_doc_error 'the design changed after this review; review the current design'; return 1;
   }
@@ -375,7 +400,7 @@ design_doc_audit_record() { # working directory -> verified URL
   (( ${#input} <= 65536 )) || { _design_doc_error 'audit verdict is too large'; return 1; }
   verdict="$(_design_doc_jq -cse 'include "design-result";
     if length == 1 then .[0] else empty end |
-    select(type == "object" and (keys - ["advisories"]) == ["content_sha256","findings","verdict"]
+    select(type == "object" and (keys - ["advisories","target_defects"]) == ["content_sha256","findings","verdict"]
       and (.content_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
       and (.findings | dr_lines("findings")) and ((.advisories // []) | dr_lines("advisories"))
       and all((.advisories // [])[]; test("\\A\\s*(critical|high)\\s*:"; "i") | not)
@@ -441,15 +466,21 @@ _design_doc_binding() { # caller holds the design transaction for mutations
   state_path="$git_dir/agent-tooling-design-doc.json"
   audit_path="$git_dir/agent-tooling-design-audit.json"
   case "$operation" in
-    bind)
-      url="${3:-}"
-      design_doc_verify "$url" >/dev/null || return 1
+    draft|bind)
+      if [[ "$operation" == draft ]]; then
+        record="$(_design_doc_draft create "$root" "$branch")" || return 1
+        url="$(jq -er .id <<<"$record")" || return 1
+      else
+        url="${3:-}"
+        design_doc_verify "$url" >/dev/null || return 1
+      fi
       [[ "$branch" == "$(_design_doc_context "$root")" ]] || return 1
       jq -nc --arg root "$root" --arg branch "$branch" --arg url "$url" \
         '{root:$root,branch:$branch,url:$url}' |
         verdict_audit_write_atomic "$state_path" || return 1
+      if [[ "$operation" == draft ]]; then jq -er .path <<<"$record"; return; fi
       ;;
-    check|edit|verdict|reflect|decide|advise|show|shrink-complete)
+    source|check|edit|verdict|reflect|decide|advise|show|shrink-complete|confirm|draft-path)
       snapshot="$(verdict_audit_read_json_snapshot "$state_path")" || {
         _design_doc_error 'no readable binding; register the design doc before writing code'; return 1;
       }
@@ -459,14 +490,28 @@ _design_doc_binding() { # caller holds the design transaction for mutations
          .url | strings' <<<"$record")" || {
         _design_doc_error 'document binding does not match this worktree and branch'; return 1;
       }
+      if [[ "$operation" == draft-path ]]; then
+        [[ "$url" == draft:* ]] || return 1
+        _design_doc_draft path "$root" "$branch" "$url" | jq -er .path
+        return
+      fi
       snapshot="$(_design_doc_snapshot "$root" "$url")" || return 1
       digest="$(jq -er .content_sha256 <<<"$snapshot")" || return 1
       design_worker_snapshot="$snapshot"
       [[ "$branch" == "$(_design_doc_context "$root")" ]] || return 1
       case "$operation" in
         show) _design_doc_render_snapshot "$snapshot"; return ;;
-        edit) _design_doc_audit_passed "$audit_path" "$root" "$branch" "$url" "$digest" \
-          "$(jq -r .snapshot_sha256 <<<"$snapshot")" edit || return 3 ;;
+        edit|check|confirm)
+          if [[ "$operation" == edit || "$url" == draft:* ]]; then
+            _design_doc_audit_passed "$audit_path" "$root" "$branch" "$url" "$digest" \
+              "$(jq -r .snapshot_sha256 <<<"$snapshot")" edit || return 3
+          fi
+          if [[ "$url" == draft:* ]]; then
+            _design_doc_publication "$root" "$branch" "$url" "$snapshot" "$git_dir" "$operation" "${3:-}" || return 4
+            return
+          elif [[ "$operation" == confirm ]]; then
+            _design_doc_error 'confirm requires a registered local draft'; return 1
+          fi ;;
         verdict) _design_doc_audit_write "$audit_path" "$root" "$branch" "$url" "$digest" "$3" || return 1 ;;
         reflect) _design_doc_audit_update "$audit_path" "$root" "$branch" "$url" "$digest" \
           'da_reflect($argument | fromjson; $history)' "$3" || return 1 ;;
@@ -505,6 +550,29 @@ _design_doc_binding() { # caller holds the design transaction for mutations
   printf '%s\n' "$url"
 }
 
+_design_doc_publication() { # locked: root, branch, draft, reviewed snapshot, Git directory, operation, URL
+  local path="$5/agent-tooling-design-publication.json" proof published="$7" body verdict
+  verdict="$(_design_doc_file_hash "$5/agent-tooling-design-audit.json")" || return 1
+  proof="$(jq -nc --arg root "$1" --arg branch "$2" --arg draft "$3" \
+    --arg exact "$(jq -r .snapshot_sha256 <<<"$4")" --arg verdict "$verdict" \
+    '{root:$root,branch:$branch,draft:$draft,snapshot:$exact,verdict:$verdict}')" || return 1
+  if [[ "$6" != confirm ]]; then
+    published="$(verdict_audit_read_single_record "$path" | jq -er --argjson proof "$proof" \
+      'select(del(.url)==$proof) | .url')" || {
+        _design_doc_error 'confirm the reviewed draft with design-doc.sh confirm <URL>'; return 1;
+      }
+  fi
+  body="$(_design_doc_content_json "$published" plain)" &&
+    jq -e --argjson published "$body" '.body == $published' <<<"$4" >/dev/null &&
+    [[ "$2" == "$(_design_doc_context "$1")" && "$4" == "$(_design_doc_snapshot "$1" "$3")" ]] || {
+      _design_doc_error 'published design differs from the reviewed draft or its current binding'; return 1;
+    }
+  if [[ "$6" == confirm ]]; then
+    jq -c --arg url "$published" '. + {url:$url}' <<<"$proof" | verdict_audit_write_atomic "$path" || return 1
+  fi
+  printf '%s\n' "$published"
+}
+
 design_doc_binding() { design_doc_transaction "$2" binding "$@"; }
 
 design_doc_transaction() { # root, private state operation, arguments
@@ -514,14 +582,7 @@ design_doc_transaction() { # root, private state operation, arguments
   [[ ! -L "$directory" ]] && mkdir -p "$directory" || return 1
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd -P)/design-worker-state.sh"
   shift
-  # A dedicated directory vnode avoids recursive locking of the atomic writer's anchor.
-  perl -MFcntl=:DEFAULT,:flock -e '
-    my $path=shift; my @before=lstat($path); exit 1 unless @before && -d _ && !-l _;
-    sysopen(my $lock,$path,O_RDONLY) or exit 1;
-    my @opened=stat($lock); exit 1 unless "$before[0]:$before[1]" eq "$opened[0]:$opened[1]";
-    $SIG{ALRM}=sub { exit 1 }; alarm 30; flock($lock,LOCK_EX) or exit 1; alarm 0;
-    fcntl($lock,F_SETFD,0) or exit 1; exec @ARGV; exit 1;
-  ' "$directory" bash "$script" "$@"
+  verdict_audit_locked_directory "$directory" bash "$script" "$@"
 }
 
 design_doc_show() { design_doc_binding show "$1"; }
@@ -533,7 +594,7 @@ _design_doc_log_store() { # working directory -> verified URL; caller holds tran
   input="$(head -c 128001; printf x)" || return 1
   input="${input%x}"
   (( ${#input} <= 32000 )) || { _design_doc_error 'research log exceeds 32,000 characters'; return 1; }
-  url="$(design_doc_binding check "$1")" || return 1
+  url="$(design_doc_binding source "$1")" || return 1
   directory="$(_design_doc_log_dir "$1")" || return 1
   id="$(_design_doc_id "$url")" || return 1
   [[ -L "$directory" ]] && { _design_doc_error "research log directory is a symlink: $directory"; return 1; }

@@ -13,9 +13,11 @@
     "findings",
     "advisories",
     "history_review",
-    "reflection_review"
+    "reflection_review",
+    "target_defects"
   ],
   "properties": {
+    "target_defects": {"type":"array","maxItems":32,"items":{"$ref":"#/$defs/target_defect"}},
     "history_review": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/history"}]},
     "reflection_review": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/reflection"}]},
     "branch": {
@@ -73,6 +75,16 @@
     }
   },
   "$defs": {
+    "target_defect": {
+      "type":"object","additionalProperties":false,
+      "required":["id","tip","target_index","severity","baseline","candidate","rationale"],
+      "properties":{
+        "id":{"$ref":"#/$defs/text"},"tip":{"type":"string"},"target_index":{"type":"integer","minimum":0},
+        "severity":{"type":"string","enum":["critical","high","low","nit"]},
+        "baseline":{"$ref":"#/$defs/text"},"candidate":{"$ref":"#/$defs/text"},
+        "rationale":{"$ref":"#/$defs/text"}
+      }
+    },
     "text": {"type": "string", "maxLength": 2048},
     "finding_id": {"type": "string", "pattern": "^F[1-9][0-9]{0,3}$"},
     "reason": {

@@ -1,12 +1,13 @@
 # Shared candidate checks; persistence and live authorization remain with callers.
 include "audit-reconciliation";
+include "target-defects";
 def audit_dossier_normalize_git:
   def exact_keys($wanted): (keys | sort) == ($wanted | sort);
   def bounded_line($bytes):
     type == "string" and length > 0 and utf8bytelength <= $bytes
     and (explode | all(. != 0 and . != 10 and . != 13));
   if length == 1 and (.[0] | type) == "object"
-     and (.[0] | del(.history_review,.reflection_review,.api_source) | exact_keys(["branch", "head",
+     and (.[0] | del(.history_review,.reflection_review,.api_source,.targets,.target_defects) | exact_keys(["branch", "head",
             "command_kind", "diff_hash", "command_hash", "commit_subject_hash", "verdict",
             "findings", "advisories"]))
      and (.[0].branch | type) == "string"
@@ -15,6 +16,11 @@ def audit_dossier_normalize_git:
      and (.[0].head | type) == "string"
      and (.[0].head | test("^[0-9a-f]{40}([0-9a-f]{24})?$|^\\?$"))
      and (.[0].command_kind == "commit" or .[0].command_kind == "push")
+     and (.[0] | (.targets // []) as $targets | (.target_defects // []) | target_defects_valid($targets))
+     and ((.[0].targets // []) | type=="array" and length<=64 and all(.[];
+       exact_keys(["host","repo","ref","tip","ancestor","candidate","head_repo","head_ref"])
+       and all(.repo,.ref,.head_repo,.head_ref; bounded_line(1024))
+       and all(.tip,.ancestor,.candidate; type=="string" and test("^[0-9a-f]{40}([0-9a-f]{24})?$"))))
      and (.[0].diff_hash | type) == "string"
      and (.[0].diff_hash | test("^[0-9a-f]{64}$"))
      and (.[0].command_hash | type) == "string"
