@@ -64,6 +64,11 @@ fresh() {
   git init -q -b feature "$repo"
   git -C "$repo" -c core.hooksPath=/dev/null -c user.name=test -c user.email=test@example.invalid \
     commit -qm fixture --allow-empty
+  submission_repo="$repo"
+  if [[ "${1:-}" == linked ]]; then
+    repo="$scratch/issuing worktree-$generation"
+    git -C "$submission_repo" worktree add -q -b issuance "$repo"
+  fi
   export CLAUDE_PROJECT_DIR="$repo"
   publish "$design"
   (cd "$repo" && bash "$cli" register "$url") >/dev/null
@@ -71,7 +76,7 @@ fresh() {
   gate
   [[ "$gate_status" == 2 ]] && grep -q 'INCOMPLETE' "$scratch/gate-err" || exit 1
   state="$repo/.agents/state/design-decision-request.json"
-  audit="$repo/.git/agent-tooling-design-audit.json"
+  audit="$(git -C "$repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
   id="$(jq -r .id "$state")"
   answer="design-decision: $id Reflect again Recheck the remaining finding after reflection"
 }
@@ -81,9 +86,11 @@ envelope() {
       '[{questionItemId:"[\"request_user_input_async\",\"call_fixture\",0]",question:$question,answer:$answer}]')"
 }
 prompt() {
-  jq -nc --arg prompt "$1" --arg session "${2:-$session}" --arg cwd "$repo" \
-    '{hook_event_name:"UserPromptSubmit",session_id:$session,cwd:$cwd,prompt:$prompt}' \
-    | (cd "$repo" && bash "$plugin/.agents/hooks/cancel-verdict-audit.sh") > "$scratch/reply"
+  local cwd="${3:-$repo}"
+  jq -nc --arg prompt "$1" --arg session "${2:-$session}" --arg cwd "$cwd" \
+    '{hook_event_name:"UserPromptSubmit",session_id:$session,cwd:$cwd,prompt:$prompt} |
+      if $session=="" then del(.session_id) else . end' \
+    | (cd "$cwd" && CLAUDE_PROJECT_DIR="$cwd" bash "$plugin/.agents/hooks/cancel-verdict-audit.sh") > "$scratch/reply"
 }
 unchanged() {
   local before
@@ -107,6 +114,62 @@ for timing in pending expired; do
   check "$timing Reflect again grants one extra audit without PASS" json '.extra and .verdict=="FAIL"' "$audit"
   check "$timing decision is consumed once" json '.status=="consumed"' "$state"
 done
+fresh linked
+original="$(cat "$state")"
+other="$scratch/unrelated clone"
+git init -qb unrelated "$other"
+prompt "$answer" "$session" "$other"
+check 'a different clone cannot answer the linked request' test "$(cat "$state")" = "$original"
+prompt "$answer" other-session "$submission_repo"
+check 'a different session cannot answer the linked request' test "$(cat "$state")" = "$original"
+git -C "$repo" checkout -qb other-branch
+prompt "$answer" "$session" "$submission_repo"
+check 'a changed issuing branch cannot accept a routed reply' test "$(cat "$state")" = "$original"
+git -C "$repo" checkout -q issuance
+issued_head="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" -c core.hooksPath=/dev/null -c user.name=test -c user.email=test@example.invalid \
+  commit -qm 'advance issuing checkout' --allow-empty
+prompt "$answer" "$session" "$submission_repo"
+check 'a changed issuing HEAD cannot accept a routed reply' test "$(cat "$state")" = "$original"
+git -C "$repo" reset -q --soft "$issued_head"
+git -C "$submission_repo" -c core.hooksPath=/dev/null -c user.name=test -c user.email=test@example.invalid \
+  commit -qm 'advance submitting checkout' --allow-empty
+
+other_state="$submission_repo/.agents/state/design-decision-request.json"
+mkdir -p "$(dirname "$other_state")"
+jq --arg root "$submission_repo" '.spec.binding.root=$root | .spec.binding.branch="feature"' "$state" > "$other_state"
+duplicate="$(cat "$other_state")"
+prompt "$answer" "$session" "$submission_repo"
+check 'duplicate matching requests leave the linked checkout unchanged' test "$(cat "$state")" = "$original"
+check 'duplicate matching requests leave the submitting checkout unchanged' test "$(cat "$other_state")" = "$duplicate"
+jq '.id="77777777777777777777777777777777"' "$state" > "$other_state"
+unrelated="$(cat "$other_state")"
+prompt "$answer" "$session" "$submission_repo"
+check 'a prompt from the primary checkout accepts the issuing worktree request' json --arg answer "$answer" \
+  '.status=="accepted" and .response==$answer' "$state"
+check 'a routed reply leaves the unrelated request in the primary checkout unchanged' test "$(cat "$other_state")" = "$unrelated"
+gate
+check 'the issuing worktree consumes the routed reply' json '.status=="consumed"' "$state"
+check 'routing a reflection choice never grants design authority' json '.extra and .verdict=="FAIL"' "$audit"
+
+fresh linked
+publish "$design"$'\n\nChanged before the prompt arrived.'
+BOXLITE_HOOK_HOST=claude prompt "$answer" "$session" "$submission_repo"
+check 'recording a routed prompt checks its local bindings' json '.status=="accepted"' "$state"
+gate
+check 'changed design content still blocks the edit after a routed reply' test "$gate_status" = 2
+check 'changed design content gains no design authority' json '.verdict=="FAIL" and (.extra|not)' "$audit"
+
+saved_session="$session"
+session=''
+fresh linked
+original="$(cat "$state")"
+prompt "$answer" '' "$submission_repo"
+check 'a prompt without a session cannot answer from another worktree' test "$(cat "$state")" = "$original"
+prompt "$answer"
+check 'a prompt without a session cannot answer in the issuing checkout' test "$(cat "$state")" = "$original"
+session="$saved_session"
+
 if [[ "${1:-}" == --reproducer ]]; then
   printf '%d passed, %d failed\n' "$pass" "$fail"; [[ "$fail" == 0 ]]; exit
 fi
