@@ -11,6 +11,28 @@ done
 # The dispatcher is entered with the clone-wide transaction already held.
 design_doc_binding() { _design_doc_binding "$@"; }
 
+design_reply_checkout() { # submitting checkout, request ID, session -> issuing checkout with trailing slash
+  local origin="$1" id="$2" session="$3"
+  git -C "$origin" worktree list --porcelain -z | (
+    local field root state request selected=''
+    while IFS= read -r -d '' field; do
+      [[ "$field" == 'worktree '* ]] || continue
+      root="${field#worktree }"
+      state="$root/.agents/state/design-decision-request.json"
+      [[ -f "$state" && ! -L "$state" && ! -L "$root/.agents" && ! -L "$root/.agents/state" ]] || continue
+      request="$(timed_user_prompt_read "$state")" || return 1
+      jq -e --arg id "$id" --arg root "$root" --arg session "$session" '
+        .id==$id and .spec.prefix=="design-decision:" and
+        .spec.binding.root==$root and .spec.binding.session==$session' <<<"$request" >/dev/null || continue
+      [[ -z "$selected" ]] || { printf 'more than one worktree has this design request' >&2; return 1; }
+      selected="$root"
+    done
+    [[ -n "$selected" ]] || { printf 'no matching research decision is pending' >&2; return 1; }
+    # The delimiter preserves trailing newlines across command substitution.
+    printf '%s/' "$selected"
+  )
+}
+
 worker_reconcile() { # directory, pending record -> complete interrupted cleanup only
   local pending="$2" snapshot record path
   [[ "$(jq -r .status <<<"$pending")" == pending ]] || return 1
@@ -190,12 +212,22 @@ case "${1:-}" in
     source "$plugin_root/.agents/lib/timed-user-prompt.sh" || exit 1
     input="$(head -c 1048577)"
     (( ${#input} <= 1048576 )) || exit 1
-    state="$2/.agents/state/design-decision-request.json"
+    id="$(jq -er '.id | strings' <<<"$input")" || exit 1
+    session="$(jq -er '.payload.session_id | strings | select(length>0)' <<<"$input")" || exit 1
+    checkout="$(design_reply_checkout "$2" "$id" "$session")" || exit 1
+    root="${checkout%/}"
+    origin_common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir)" || exit 1
+    target_common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || exit 1
+    prefix="$(git -C "$root" rev-parse --show-prefix)" || exit 1
+    [[ -z "$prefix" && "$target_common" -ef "$origin_common" ]] || {
+      printf 'the issuing worktree is no longer registered in this clone'; exit 1;
+    }
+    state="$root/.agents/state/design-decision-request.json"
     request="$(timed_user_prompt_read "$state")" || exit 1
-    directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 1
-    current="$(_design_doc_audit_state "$directory/agent-tooling-design-audit.json" "$2" "$(_design_doc_context "$2")")" || exit 1
-    jq -e --argjson input "$input" --arg root "$2" --arg branch "$(git -C "$2" branch --show-current)" \
-      --arg head "$(git -C "$2" rev-parse HEAD)" --arg history "$(_design_doc_history_hash "$current")" '
+    directory="$(git -C "$root" rev-parse --absolute-git-dir)" || exit 1
+    current="$(_design_doc_audit_state "$directory/agent-tooling-design-audit.json" "$root" "$(_design_doc_context "$root")")" || exit 1
+    jq -e --argjson input "$input" --arg root "$root" --arg branch "$(git -C "$root" branch --show-current)" \
+      --arg head "$(git -C "$root" rev-parse HEAD)" --arg history "$(_design_doc_history_hash "$current")" '
       .id==$input.id and .spec.prefix=="design-decision:" and (.spec.binding | .root==$root
         and .branch==$branch and .head==$head and .history_hash==$history
         and .session==($input.payload.session_id // ""))' <<<"$request" >/dev/null || {

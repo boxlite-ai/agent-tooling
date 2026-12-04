@@ -21,7 +21,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Event | Script | Contract |
 | --- | --- | --- |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record typed PR replies and revoke old authority. Unchanged audit work may finish as prior evidence. |
-| Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
+| Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Route the live reply within the clone-wide transaction to its issuing Git worktree and recheck the request there. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
 | `SubagentStart`, `SubagentStop` | `.agents/hooks/auditor-control.sh` | Track workers, escalation, completion, overrides, and Git attempt closure. |
