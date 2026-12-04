@@ -15,7 +15,9 @@ Timed confirmations use one typed reply and one saved request per decision.
 | Design | `design-decision: <request-id> <choice> <reason>` | Keep edits blocked. A matching explicit decision can arrive later. |
 | Git retry | `commit-audit-decision: <request-id> <choice>` or `push-audit-decision:` with the same arguments | Reflect again. A fresh audit is required. |
 
-Submit the line in the checkout that opened the question. For example, `reviewed: 0123456789abcdef0123456789abcdef Check the retry` applies only to that request.
+A typed design decision can arrive from another registered worktree of the same Git clone. The receiver matches the request ID and session, then checks the issuing branch, HEAD and audit history there. A missing or ambiguous match leaves the requests unchanged.
+
+The next edit checks the current design before applying the recorded choice. Other confirmation types use the checkout that opened the question.
 
 The PR review gate rechecks the target before consuming the request. It allows one retry within 600 seconds of acceptance. Size approval never grants review authority.
 
