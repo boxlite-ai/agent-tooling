@@ -391,7 +391,11 @@ class OwnedWorker(unittest.TestCase):
             directory = self.root / f"valid-format-{index}"
             directory.mkdir()
             snapshot = broker.sources(root, directory, actual_git)
-            self.assertEqual(snapshot["files"]["source.txt"]["base"], "tracked evidence\n")
+            data = {"sources": snapshot, "cutoff": time.monotonic() + 10}
+            for version in ("current", "base"):
+                self.assertEqual(broker.call(data, "source_read", {"path": "source.txt", "version": version}),
+                                 "tracked evidence\n")
+            self.assertEqual(broker.call(data, "source_search", {"query": "evidence"})[0]["path"], "source.txt")
 
         control = self.bin / "batch-mode"
         malformed_git = self.bin / "malformed-git"
@@ -405,32 +409,21 @@ if 'cat-file' in sys.argv and '--batch-check' in sys.argv and mode=='metadata':
     out=b'invalid metadata\\n'
 if 'cat-file' in sys.argv and '--batch-check' in sys.argv and mode=='missing':
     out=out.split()[0]+b' missing\\n'
-if 'cat-file' in sys.argv and '--batch' in sys.argv:
-    end=out.index(b'\\n')
-    fields=out[:end].split()
-    if mode=='missing-content':
-        sys.stdout.buffer.write(fields[0]+b' missing\\n')
-        sys.exit(0)
-    if mode=='identity': fields[0]=b'0'*len(fields[0])
-    if mode=='size': fields[2]=str(int(fields[2])+1).encode()
-    out=b' '.join(fields)+out[end:]
-    if mode=='truncated': out=out[:-1]
-    if mode=='delimiter':
-        offset=end+1+int(fields[2])
-        out=out[:offset]+b'x'+out[offset+1:]
-    if mode=='trailing': out+=b'unexpected'
+if 'cat-file' in sys.argv and '--batch-check' in sys.argv and mode=='identity':
+    out=b'0'*len(out.split()[0])+out[len(out.split()[0]):]
+if 'cat-file' in sys.argv and '--batch-check' in sys.argv and mode=='truncated':
+    out=out[:-1]
 sys.stdout.buffer.write(out)
 sys.stderr.buffer.write(result.stderr)
 sys.exit(result.returncode)
 """)
         malformed_git.chmod(0o755)
-        for mode in ("missing", "missing-content"):
-            control.write_text(mode)
-            directory = self.root / f"accepted-{mode}"
-            directory.mkdir()
-            snapshot = broker.sources(self.repo, directory, str(malformed_git))
-            self.assertEqual(snapshot["files"]["source.txt"], {"current": "tracked evidence\n"})
-        for mode in ("metadata", "identity", "size", "truncated", "delimiter", "trailing"):
+        control.write_text("missing")
+        directory = self.root / "accepted-missing"
+        directory.mkdir()
+        snapshot = broker.sources(self.repo, directory, str(malformed_git))
+        self.assertEqual(list(snapshot["files"]["source.txt"]), ["current"])
+        for mode in ("metadata", "identity", "truncated"):
             with self.subTest(mode=mode):
                 control.write_text(mode)
                 directory = self.root / f"malformed-{mode}"
@@ -438,11 +431,11 @@ sys.exit(result.returncode)
                 with self.assertRaisesRegex(ValueError, "batch"):
                     broker.sources(self.repo, directory, str(malformed_git))
 
-    def test_source_snapshot_accepts_exact_capacity_and_rejects_each_overflow(self):
+    def test_source_snapshot_accepts_exact_capacity_and_rejects_overflow(self):
         spec = importlib.util.spec_from_file_location("source_broker", self.plugin / "scripts/design-worker-broker.py")
         broker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(broker)
-        capacity = 32 * 1024 * 1024
+        capacity = 1024 * 1024
         (self.repo / "binary").write_bytes(b"private\0binary")
         (self.repo / "oversized").write_bytes(b"x" * 65537)
         (self.repo / "empty").write_bytes(b"")
@@ -460,31 +453,48 @@ sys.exit(result.returncode)
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "capacity fixture")
         snapshot_dir = self.root / "source-snapshot"
         snapshot_dir.mkdir()
-        snapshot = broker.sources(self.repo, snapshot_dir, shutil.which("git"))
-        self.assertEqual(sum(len(v["current"].encode()) for v in snapshot["files"].values()), capacity)
-        self.assertEqual(sum(len(v["base"].encode()) for v in snapshot["files"].values()), capacity)
-        self.assertEqual(snapshot["files"]["source.txt"]["current"], "tracked evidence\n")
+        with patch.object(broker, "CURRENT_SOURCE_LIMIT", capacity):
+            snapshot = broker.sources(self.repo, snapshot_dir, shutil.which("git"))
+        data = {"sources": snapshot, "cutoff": time.monotonic() + 10}
+        read = lambda path, version: broker.call(data, "source_read", {"path": path, "version": version})
+        self.assertEqual(sum(len(read(path, "current")) for path, versions in snapshot["files"].items()
+                             if "current" in versions), capacity)
+        self.assertEqual(read("source.txt", "current"), "tracked evidence\n")
         self.assertNotIn("untracked-secret", snapshot["files"])
-        self.assertNotIn("binary", snapshot["files"])
+        # Committed bodies are read on demand, so a committed binary is named but never served.
+        self.assertEqual(list(snapshot["files"]["binary"]), ["base"])
+        with self.assertRaisesRegex(ValueError, "not a bounded tracked regular blob"):
+            read("binary", "base")
         self.assertNotIn("oversized", snapshot["files"])
-        self.assertEqual(snapshot["files"]["empty"], {"current": "", "base": ""})
-        self.assertEqual(len(snapshot["files"]["exact-limit"]["base"]), 65536)
-        del snapshot
+        self.assertEqual((read("empty", "current"), read("empty", "base")), ("", ""))
+        self.assertEqual(len(read("exact-limit", "base")), 65536)
 
         overflow = self.repo / "overflow.txt"
         overflow.write_bytes(b"x")
         self.git("add", "overflow.txt")
         current_dir = self.root / "current-overflow"
         current_dir.mkdir()
-        with self.assertRaisesRegex(ValueError, "current.*32 MiB"):
+        with patch.object(broker, "CURRENT_SOURCE_LIMIT", capacity), \
+                self.assertRaisesRegex(ValueError, r"current-text limit \(1 MiB\)"):
             broker.sources(self.repo, current_dir, shutil.which("git"))
 
-        self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "committed overflow fixture")
-        overflow.unlink()
-        combined_dir = self.root / "combined-overflow"
-        combined_dir.mkdir()
-        with self.assertRaisesRegex(OverflowError, "combined.*64 MiB"):
-            broker.sources(self.repo, combined_dir, shutil.which("git"))
+    def test_referee_citations_resolve_lines_in_frozen_sources(self):
+        spec = importlib.util.spec_from_file_location("worker_runtime", self.plugin / "scripts/design-worker.py")
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        (self.repo / "cited.txt").write_text("".join(f"line {number}\n" for number in range(1, 21)))
+        (self.repo / "binary").write_bytes(b"private\0binary\n" * 20)
+        self.git("add", "cited.txt", "binary")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "citation fixture")
+        (self.repo / "binary").unlink()
+        directory = self.root / "citation-snapshot"
+        directory.mkdir()
+        source = runtime.probe.sources(self.repo, directory, shutil.which("git"))
+        decisions = [{"id": "F1", "status": "retracted", "evidence": "cited.txt:20"},
+                     {"id": "F2", "status": "retracted", "evidence": "cited.txt:21"},
+                     {"id": "F3", "status": "retracted", "evidence": "binary:2"},
+                     {"id": "F4", "status": "upheld", "evidence": "cited.txt:1"}]
+        self.assertEqual(runtime.referee_citations({"decisions": decisions}, source, []), ["F1"])
 
     def test_binding_failures_explain_registration_without_mutating_records(self):
         binding = self.repo / ".git/agent-tooling-design-doc.json"

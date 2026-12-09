@@ -2,7 +2,6 @@
 """Task-local read-only MCP tools. Public transport runs before private input exists."""
 import hashlib
 import ipaddress
-import itertools
 import json
 import os
 from pathlib import Path
@@ -15,11 +14,12 @@ import tempfile
 import threading
 import time
 from urllib.parse import unquote, urlencode, urlsplit
+import zlib
 
 LIMIT = 65536
-CURRENT_SOURCE_LIMIT = 32 * 1024 * 1024
-COMBINED_SOURCE_LIMIT = 64 * 1024 * 1024
-OBJECT_BATCH_SIZE = 64
+# Bounds setup time: current text is hashed and stored once, near 24 MiB/s.
+CURRENT_SOURCE_LIMIT = 256 * 1024 * 1024
+SEARCH_RESULTS = 50
 TOOLS = {
     "source_list": {"prefix": "string"},
     "source_search": {"query": "string"},
@@ -34,8 +34,12 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=subprocess.DEVNULL):
-    """Bound stdout while it streams, including responses without Content-Length."""
+def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=subprocess.DEVNULL,
+            truncate=False, success=(0,)):
+    """Bound stdout while it streams, including responses without Content-Length.
+
+    With truncate, overflow stops the child and returns the first maximum bytes.
+    """
     with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=env, cwd=cwd) as child:
         output, errors = bytearray(), bytearray()
@@ -47,6 +51,7 @@ def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=sub
                 if not block:
                     return
                 if len(target) + len(block) > maximum:
+                    target.extend(block[:maximum - len(target)] if truncate else b"")
                     overflow.set()
                     child.kill()
                     return
@@ -64,9 +69,13 @@ def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=sub
             raise ValueError("operation deadline exceeded") from None
         for reader in readers:
             reader.join(timeout=2)
-        if overflow.is_set() or any(reader.is_alive() for reader in readers):
+        if any(reader.is_alive() for reader in readers):
             raise ValueError("operation output exceeds limit")
-        if code:
+        if overflow.is_set():
+            if truncate:
+                return bytes(output), bytes(errors)
+            raise ValueError("operation output exceeds limit")
+        if code not in success:
             raise ValueError("operation failed")
         return bytes(output), bytes(errors)
 
@@ -151,7 +160,8 @@ def prefetch(design_url, curl, deadline, identifiers=()):
     return records
 
 
-def git(command, root, git_binary, maximum=LIMIT, timeout=10, input_file=subprocess.DEVNULL):
+def git(command, root, git_binary, maximum=LIMIT, timeout=10, input_file=subprocess.DEVNULL,
+        truncate=False, success=(0,)):
     environment = {"PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                    "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}
     for key in ("SystemRoot", "WINDIR"):
@@ -159,22 +169,31 @@ def git(command, root, git_binary, maximum=LIMIT, timeout=10, input_file=subproc
             environment[key] = os.environ[key]
     return bounded([git_binary, "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
                     "-c", "core.hooksPath=" + os.devnull, *command], cwd=root, env=environment,
-                   maximum=maximum, timeout=timeout, stdin=input_file)[0]
+                   maximum=maximum, timeout=timeout, stdin=input_file, truncate=truncate, success=success)[0]
 
 
-def git_objects(history, directory, git_binary, mode, oids, maximum):
+def git_input(history, directory, git_binary, command, payload, maximum):
     """Use a private input file so bounded output readers cannot deadlock on stdin."""
-    if not oids:
-        return b""
     with tempfile.TemporaryFile(dir=directory) as input_file:
-        input_file.write(("\n".join(oids) + "\n").encode("ascii"))
+        input_file.write(payload)
         input_file.seek(0)
-        return git(["--git-dir=" + str(history), "cat-file", mode], directory, git_binary,
+        return git(["--git-dir=" + str(history), *command], directory, git_binary,
                    maximum, input_file=input_file)
 
 
+def store_blob(history, object_format, data):
+    """Write one loose blob into the private repository; the consumer's objects stay untouched."""
+    body = b"blob %d\0" % len(data) + data
+    oid = hashlib.new(object_format, body).hexdigest()
+    target = history / "objects" / oid[:2] / oid[2:]
+    if not target.exists():
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(zlib.compress(body, 1))
+    return oid
+
+
 def committed_blobs(history, directory, head, git_binary):
-    """Read bounded groups by full OID; parse bodies by byte length, not lines."""
+    """Name committed text blobs by size metadata; bodies are read only on request."""
     entries = []
     tree = git(["--git-dir=" + str(history), "ls-tree", "-rz", head], directory, git_binary, 1048576)
     for entry in tree.split(b"\0"):
@@ -187,10 +206,12 @@ def committed_blobs(history, directory, head, git_binary):
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
             raise ValueError("invalid Git batch object identity")
         entries.append((name.decode("utf-8"), oid))
-    metadata = git_objects(history, directory, git_binary, "--batch-check",
-                           [oid for _, oid in entries], 1048576)
+    if not entries:
+        return []
+    metadata = git_input(history, directory, git_binary, ["cat-file", "--batch-check"],
+                         ("\n".join(oid for _, oid in entries) + "\n").encode("ascii"), 1048576)
     headers = metadata.splitlines()
-    if len(headers) != len(entries) or (entries and not metadata.endswith(b"\n")):
+    if len(headers) != len(entries) or not metadata.endswith(b"\n"):
         raise ValueError("malformed Git batch metadata")
     selected = []
     for (path, oid), header in zip(entries, headers):
@@ -199,37 +220,27 @@ def committed_blobs(history, directory, head, git_binary):
             continue
         if len(fields) != 3 or fields[:2] != [oid.encode(), b"blob"] or not fields[2].isdigit():
             raise ValueError("malformed Git batch metadata")
-        size = int(fields[2])
-        if size <= LIMIT:
-            selected.append((path, oid, size))
-    for start in range(0, len(selected), OBJECT_BATCH_SIZE):
-        batch = selected[start:start + OBJECT_BATCH_SIZE]
-        maximum = sum(size for _, _, size in batch) + 128 * len(batch)
-        raw = git_objects(history, directory, git_binary, "--batch", [oid for _, oid, _ in batch], maximum)
-        offset, bodies = 0, []
-        for path, oid, size in batch:
-            end = raw.find(b"\n", offset)
-            if end < 0:
-                raise ValueError("truncated Git batch header")
-            fields = raw[offset:end].split()
-            offset = end + 1
-            if fields == [oid.encode(), b"missing"]:
-                continue
-            if fields != [oid.encode(), b"blob", str(size).encode()]:
-                raise ValueError("malformed Git batch body header")
-            finish = offset + size
-            if raw[finish:finish + 1] != b"\n":
-                raise ValueError("truncated or malformed Git batch body")
-            bodies.append((path, raw[offset:finish]))
-            offset = finish + 1
-        if offset != len(raw):
-            raise ValueError("unexpected trailing Git batch bytes")
-        yield from bodies
+        if int(fields[2]) <= LIMIT:
+            selected.append((path, oid))
+    return selected
 
 
 def sources(root, directory, git_binary):
-    """Freeze tracked regular files and committed blobs; never follow checkout links."""
-    manifest = {}
+    """Freeze tracked regular text into a private tree; never follow checkout links.
+
+    The payload names blobs by content hash, so its size follows file count, not bytes.
+    """
+    # A clean object reader ignores local grafts, replacements, hooks, and filters.
+    object_dir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root, git_binary).decode().strip()
+    if "\n" in object_dir:
+        raise ValueError("unsupported Git object path")
+    history = directory / "history.git"
+    object_format = git(["rev-parse", "--show-object-format"], root, git_binary).decode().strip()
+    if object_format not in ("sha1", "sha256"):
+        raise ValueError("unsupported Git object format")
+    git(["init", "--bare", "--object-format=" + object_format, str(history)], directory, git_binary)
+    (history / "objects/info/alternates").write_text(str(Path(object_dir) / "objects") + "\n")
+    files, index = {}, []
     current = git(["ls-files", "--stage", "-z"], root, git_binary, 1048576).split(b"\0")
     if len(current) > 10001:
         raise ValueError("tracked source count exceeds limit")
@@ -257,24 +268,56 @@ def sources(root, directory, git_binary):
             continue
         total += len(data)
         if total > CURRENT_SOURCE_LIMIT:
-            raise ValueError("tracked source snapshot exceeds current-text limit (32 MiB)")
-        manifest[path] = {"current": data.decode("utf-8", errors="replace")}
-    # A clean object reader ignores local grafts, replacements, hooks, and filters.
-    object_dir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root, git_binary).decode().strip()
-    if "\n" in object_dir:
-        raise ValueError("unsupported Git object path")
-    history = directory / "history.git"
-    object_format = git(["rev-parse", "--show-object-format"], root, git_binary).decode().strip()
-    git(["init", "--bare", "--object-format=" + object_format, str(history)], directory, git_binary)
-    (history / "objects/info/alternates").write_text(str(Path(object_dir) / "objects") + "\n")
+            raise ValueError(f"tracked source snapshot exceeds current-text limit ({CURRENT_SOURCE_LIMIT >> 20} MiB)")
+        blob = store_blob(history, object_format, data)
+        files[path] = {"current": blob}
+        index.append(b"%s %s\t%s\0" % (mode.encode(), blob.encode(), raw_path))
+    # The bare repository's own index is private to this snapshot.
+    git_input(history, directory, git_binary, ["update-index", "-z", "--index-info"], b"".join(index), LIMIT)
+    tree = git(["--git-dir=" + str(history), "write-tree"], directory, git_binary).decode().strip()
     head = git(["rev-parse", "HEAD"], root, git_binary).decode().strip()
-    for path, data in committed_blobs(history, directory, head, git_binary):
-        if b"\0" not in data:
-            total += len(data)
-            if total > COMBINED_SOURCE_LIMIT:
-                raise OverflowError("tracked source snapshot exceeds combined-text limit (64 MiB)")
-            manifest.setdefault(path, {})["base"] = data.decode("utf-8", errors="replace")
-    return {"files": manifest, "history": str(history), "head": head, "git": git_binary}
+    for path, blob in committed_blobs(history, directory, head, git_binary):
+        files.setdefault(path, {})["base"] = blob
+    return {"files": files, "tree": tree, "history": str(history), "head": head, "git": git_binary}
+
+
+def history_git(source, command, maximum=LIMIT, timeout=10, **options):
+    """Run a read-only command against the frozen snapshot."""
+    return git(["--git-dir=" + source["history"], *command], Path(source["history"]).parent,
+               source["git"], maximum, timeout, **options)
+
+
+def remaining(data):
+    return max(0.01, min(10, data["cutoff"] - time.monotonic()))
+
+
+def source_text(source, path, version, timeout=10):
+    """Return one frozen text body; paths, versions, and binary blobs outside the snapshot are denied."""
+    versions = source["files"].get(path, {})
+    if version not in versions:
+        raise ValueError("not a bounded tracked regular blob")
+    blob = history_git(source, ["cat-file", "blob", versions[version]], timeout=timeout)
+    if b"\0" in blob:
+        raise ValueError("not a bounded tracked regular blob")
+    return blob.decode("utf-8", errors="replace")
+
+
+def search(data, term):
+    """Return the first matching lines of current text, in path order."""
+    if "\n" in term:
+        return []
+    tree = data["sources"]["tree"]
+    # Each line is at most one blob, so this bound always holds the first complete results.
+    output = history_git(data["sources"], ["grep", "--text", "-n", "-z", "-F", "-e", term, tree],
+                         SEARCH_RESULTS * (LIMIT + 1024), remaining(data), truncate=True, success=(0, 1))
+    results = []
+    for record in output.split(b"\n")[:SEARCH_RESULTS]:
+        fields = record.split(b"\0", 2)
+        if len(fields) != 3 or not fields[0].startswith(tree.encode() + b":"):
+            break
+        results.append({"path": fields[0][len(tree) + 1:].decode("utf-8"), "line": int(fields[1]),
+                        "text": fields[2].decode("utf-8", errors="replace")[:500]})
+    return results
 
 
 def call(data, name, arguments):
@@ -293,22 +336,17 @@ def call(data, name, arguments):
         term = arguments["query"]
         if not term:
             raise ValueError("search term required")
-        return list(itertools.islice(({"path": path, "line": i + 1, "text": line[:500]}
-                for path, versions in files.items()
-                for i, line in enumerate(versions.get("current", "").splitlines()) if term in line), 50))
+        return search(data, term)
     if name == "source_read":
         if arguments["version"] not in ("current", "base"):
             raise ValueError("unknown source version")
-        if arguments["path"] not in files or arguments["version"] not in files[arguments["path"]]:
-            raise ValueError("not a bounded tracked regular blob")
-        return files[arguments["path"]][arguments["version"]]
+        return source_text(data["sources"], arguments["path"], arguments["version"], remaining(data))
     if name == "source_history":
         if arguments["path"] not in files or not 1 <= arguments["limit"] <= 10:
             raise ValueError("tracked path and history limit 1..10 required")
-        source = data["sources"]
-        return git(["--git-dir=" + source["history"], "log", "--no-show-signature", "--format=%H %s",
-                    "-n", str(arguments["limit"]), source["head"], "--", arguments["path"]],
-                   Path(source["history"]).parent, source["git"], timeout=max(0.01, min(10, data["cutoff"] - time.monotonic()))).decode()
+        return history_git(data["sources"], ["log", "--no-show-signature", "--format=%H %s", "-n",
+                                             str(arguments["limit"]), data["sources"]["head"], "--", arguments["path"]],
+                           timeout=remaining(data)).decode()
     if name == "research_list":
         return [{key: value for key, value in item.items() if key != "body"} for item in data["research"]]
     return next(item for item in data["research"] if item["id"] == arguments["id"])

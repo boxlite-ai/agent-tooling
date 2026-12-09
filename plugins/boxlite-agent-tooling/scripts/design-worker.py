@@ -284,6 +284,17 @@ def result_schema(role):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
+def frozen_line_count(source, path):
+    """Count lines in the longest frozen version of a path; unreadable versions count as empty."""
+    counts = [0]
+    for version in source["files"].get(path, {}):
+        try:
+            counts.append(len(probe.source_text(source, path, version).splitlines()))
+        except ValueError:
+            continue
+    return max(counts)
+
+
 def referee_citations(result, source, research):
     """Resolve citations against the assigned frozen evidence, never live files."""
     if not isinstance(result, dict) or not isinstance(result.get("decisions"), list) or len(result["decisions"]) > 144:
@@ -302,7 +313,7 @@ def referee_citations(result, source, research):
         for quoted, plain, _ in anchors:
             path = quoted or plain
             if path not in counts:
-                counts[path] = max((len(body.splitlines()) for body in source["files"].get(path, {}).values()), default=0)
+                counts[path] = frozen_line_count(source, path)
         if any(int(line) <= counts[quoted or plain] for quoted, plain, line in anchors):
             valid.append(decision.get("id"))
             continue
