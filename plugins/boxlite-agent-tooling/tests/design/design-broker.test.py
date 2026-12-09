@@ -68,6 +68,45 @@ class SourceBoundary(unittest.TestCase):
                 transport.assert_not_called()
 
 
+class LargeSnapshot(unittest.TestCase):
+    def test_snapshot_above_32_mib_stays_readable_and_frozen(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            repo, cache = root / "repo", root / "cache"
+            repo.mkdir(); cache.mkdir()
+
+            def git(*arguments):
+                return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *arguments], cwd=repo,
+                                      check=True, capture_output=True).stdout
+
+            git("init", "-q")
+            bulk = repo / "bulk"
+            bulk.mkdir()
+            for index in range(560):  # 560 x 60 KiB = 33.6 MiB of eligible text
+                (bulk / f"{index:03}.txt").write_bytes(b"x" * (60 * 1024 - 1) + b"\n")
+            (repo / "source.txt").write_text("committed needle\n")
+            git("add", ".")
+            git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "large")
+            (repo / "source.txt").write_text("current needle\n")
+            objects_before = git("count-objects", "-v")
+            index_before = (repo / ".git/index").read_bytes()
+
+            source = broker.sources(repo, cache, shutil.which("git"))
+            data = {"sources": source, "research": [], "cutoff": time.monotonic() + 10}
+            self.assertEqual(git("count-objects", "-v"), objects_before)
+            self.assertEqual((repo / ".git/index").read_bytes(), index_before)
+            (repo / "source.txt").write_text("edited after setup\n")
+            (bulk / "000.txt").unlink()
+            read = lambda path, version: broker.call(data, "source_read", {"path": path, "version": version})
+            self.assertEqual(read("source.txt", "current"), "current needle\n")
+            self.assertEqual(read("source.txt", "base"), "committed needle\n")
+            self.assertEqual(len(read("bulk/000.txt", "current")), 60 * 1024)
+            self.assertEqual(broker.call(data, "source_search", {"query": "needle"}),
+                             [{"path": "source.txt", "line": 1, "text": "current needle"}])
+            self.assertEqual(len(broker.call(data, "source_search", {"query": "x"})), 50)
+            self.assertEqual(len(broker.call(data, "source_list", {"prefix": "bulk/"})), 100)
+
+
 @unittest.skipIf(os.name == "nt", "POSIX executable transport fixture; native Windows transport remains a qualification target")
 class TransportBoundary(unittest.TestCase):
     def setUp(self):

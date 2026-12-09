@@ -266,12 +266,26 @@ Lookup-only command flags and Bash syntax checks stay inert; evaluated env split
 
 Missing, invalid, or mismatched registration fails with a registration diagnostic and preserves the original record.
 
-Source capture permits 32 MiB of current text and 64 MiB combined with committed text; overflow names the exceeded ceiling.
-The 64 KiB per-blob limit, 10,000-file limit, tracked regular-file selection, and symlink protections remain enforced.
-Committed blobs use groups of at most 64 Git batch requests, with validated identities, sizes, framing, and bounded output; the setup lease remains 30 seconds.
+Source capture freezes current tracked text into a private Git tree, so tools read an immutable snapshot on demand.
 
-Malformed batch replies abort capture; missing, binary, and oversized blobs remain excluded, while repeated object IDs count once per tracked path.
-Only private object-ID request files supply Git stdin; network operations retain null stdin.
+```mermaid
+flowchart LR
+    A[Tracked regular text] -->|hash once| B[(Private bare repository)]
+    B --> C[Private index and tree]
+    D[(Consumer objects, read-only alternate)] -->|committed IDs and sizes| E
+    C --> E[broker.json: path to blob IDs]
+    E --> F[Read, search, and history tools]
+```
+
+- Example: `src/app.rs` edited after setup still reads as its setup-time blob; its committed blob reads through the alternate.
+- `broker.json` holds blob IDs, so its size follows file count; its hash still binds every byte, because IDs are content hashes.
+- Current text may total 256 MiB, keeping setup near 11 seconds inside its 30-second lease; overflow names the ceiling.
+- Committed blobs are listed from size metadata and read only when requested; a committed blob with NUL bytes is listed but denied on read.
+- Search runs `git grep` over the private tree and returns the first 50 matching lines in path order.
+- The 64 KiB per-file limit, 10,000-file limit, tracked regular-file selection, and symlink protections remain enforced.
+
+Malformed batch metadata aborts capture; missing and oversized committed blobs remain excluded.
+Only private request files supply Git stdin; network operations retain null stdin.
 
 The first run records an auditor result; the next edit requests an advisor before showing findings.
 A matching human overrule retains its authority; an explicit run with complete automatic approval starts a fresh audit.
