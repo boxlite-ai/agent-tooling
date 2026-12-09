@@ -107,6 +107,42 @@ class LargeSnapshot(unittest.TestCase):
             self.assertEqual(len(broker.call(data, "source_list", {"prefix": "bulk/"})), 100)
 
 
+class SearchContract(unittest.TestCase):
+    def snapshot(self, files):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        repo, cache = root / "repo", root / "cache"
+        repo.mkdir(); cache.mkdir()
+        for name, text in files.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-qm", "search"], cwd=repo, check=True)
+        source = broker.sources(repo, cache, shutil.which("git"))
+        return {"sources": source, "research": [], "cutoff": time.monotonic() + 10}
+
+    def test_results_follow_tracked_path_order_case_and_line_numbers(self):
+        # Index order puts "a-b.txt" < "a.txt" < "a/x.txt"; the tree walk must match it.
+        data = self.snapshot({"a/x.txt": "Needle in dir\n", "a.txt": "no\nNeedle twice Needle\nneedle lower\n",
+                              "a-b.txt": "first Needle\n", "z.txt": "nothing\n"})
+        self.assertEqual(broker.call(data, "source_search", {"query": "Needle"}), [
+            {"path": "a-b.txt", "line": 1, "text": "first Needle"},
+            {"path": "a.txt", "line": 2, "text": "Needle twice Needle"},
+            {"path": "a/x.txt", "line": 1, "text": "Needle in dir"}])
+        self.assertEqual(broker.call(data, "source_search", {"query": "absent"}), [])
+        self.assertEqual(broker.call(data, "source_search", {"query": "no\nNeedle"}), [])
+
+    def test_a_record_cut_by_the_output_bound_is_dropped(self):
+        data = self.snapshot({f"{index}.txt": "Needle " + "x" * 10240 + "\n" for index in range(3)})
+        # Each record is about 10.3 KB; a 2 x (6 KiB + 1 KiB) bound ends inside the second.
+        with patch.object(broker, "SEARCH_RESULTS", 2), patch.object(broker, "LIMIT", 6144):
+            results = broker.call(data, "source_search", {"query": "Needle"})
+        self.assertEqual([result["path"] for result in results], ["0.txt"])
+
+
 @unittest.skipIf(os.name == "nt", "POSIX executable transport fixture; native Windows transport remains a qualification target")
 class TransportBoundary(unittest.TestCase):
     def setUp(self):

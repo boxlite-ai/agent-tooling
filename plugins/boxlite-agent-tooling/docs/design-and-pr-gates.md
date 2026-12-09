@@ -281,7 +281,8 @@ flowchart LR
 - `broker.json` holds blob IDs, so its size follows file count; its hash still binds every byte, because IDs are content hashes.
 - Current text may total 256 MiB, keeping setup near 11 seconds inside its 30-second lease; overflow names the ceiling.
 - Committed blobs are listed from size metadata and read only when requested; a committed blob with NUL bytes is listed but denied on read.
-- Search runs `git grep` over the private tree and returns the first 50 matching lines in path order.
+- Search runs `git grep` over the private tree and returns the first 50 matching lines in path order. A record cut by the output bound is dropped.
+- Referee citations count cited lines through the same reader within one shared 10-second budget; a spent budget leaves citations unproven.
 - The 64 KiB per-file limit, 10,000-file limit, tracked regular-file selection, and symlink protections remain enforced.
 
 Malformed batch metadata aborts capture; missing and oversized committed blobs remain excluded.

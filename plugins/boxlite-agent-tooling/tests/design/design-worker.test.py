@@ -495,6 +495,11 @@ sys.exit(result.returncode)
                      {"id": "F3", "status": "retracted", "evidence": "binary:2"},
                      {"id": "F4", "status": "upheld", "evidence": "cited.txt:1"}]
         self.assertEqual(runtime.referee_citations({"decisions": decisions}, source, []), ["F1"])
+        # One budget bounds the whole citation pass; once spent, citations stay unproven.
+        self.assertEqual(runtime.frozen_line_count(source, "cited.txt", time.monotonic() + 10), 20)
+        self.assertEqual(runtime.frozen_line_count(source, "cited.txt", time.monotonic()), 0)
+        with patch.object(runtime.time, "monotonic", side_effect=[0.0] + [11.0] * 8):
+            self.assertEqual(runtime.referee_citations({"decisions": decisions[:1]}, source, []), [])
 
     def test_binding_failures_explain_registration_without_mutating_records(self):
         binding = self.repo / ".git/agent-tooling-design-doc.json"
