@@ -284,12 +284,18 @@ def result_schema(role):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
-def frozen_line_count(source, path):
-    """Count lines in the longest frozen version of a path; unreadable versions count as empty."""
+REFEREE_CITATION_BUDGET = 10
+
+
+def frozen_line_count(source, path, deadline):
+    """Count lines in the longest frozen version of a path; unreadable versions and a spent budget count as empty."""
     counts = [0]
     for version in source["files"].get(path, {}):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         try:
-            counts.append(len(probe.source_text(source, path, version).splitlines()))
+            counts.append(len(probe.source_text(source, path, version, min(10, remaining)).splitlines()))
         except ValueError:
             continue
     return max(counts)
@@ -301,6 +307,8 @@ def referee_citations(result, source, research):
         raise ValueError("invalid referee decisions")
     valid = []
     counts = {}
+    # The review deadline has passed when results are checked, so citations get their own budget.
+    deadline = time.monotonic() + REFEREE_CITATION_BUDGET
     for decision in result["decisions"]:
         if not isinstance(decision, dict):
             raise ValueError("invalid referee decision")
@@ -313,7 +321,7 @@ def referee_citations(result, source, research):
         for quoted, plain, _ in anchors:
             path = quoted or plain
             if path not in counts:
-                counts[path] = frozen_line_count(source, path)
+                counts[path] = frozen_line_count(source, path, deadline)
         if any(int(line) <= counts[quoted or plain] for quoted, plain, line in anchors):
             valid.append(decision.get("id"))
             continue

@@ -307,11 +307,12 @@ def search(data, term):
     if "\n" in term:
         return []
     tree = data["sources"]["tree"]
-    # Each line is at most one blob, so this bound always holds the first complete results.
+    # A line is at most one blob, so the bound holds the first results unless paths are very long.
     output = history_git(data["sources"], ["grep", "--text", "-n", "-z", "-F", "-e", term, tree],
                          SEARCH_RESULTS * (LIMIT + 1024), remaining(data), truncate=True, success=(0, 1))
     results = []
-    for record in output.split(b"\n")[:SEARCH_RESULTS]:
+    # Only newline-terminated records are complete; truncation can cut the last one.
+    for record in output.split(b"\n")[:-1][:SEARCH_RESULTS]:
         fields = record.split(b"\0", 2)
         if len(fields) != 3 or not fields[0].startswith(tree.encode() + b":"):
             break
