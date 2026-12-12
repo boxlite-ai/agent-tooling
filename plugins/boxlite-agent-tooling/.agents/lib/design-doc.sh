@@ -392,14 +392,16 @@ design_doc_audit_record() { # working directory -> verified URL
 }
 
 # Records a design advisor's advice for the verdict on the live content.
-# stdin: one {content_sha256, advice} object; at most 5 one-line items of at most 500
-# characters, none with a severity.
+# stdin: one {content_sha256, advice} object; at most 5 one-line items, none with a
+# severity. Items over 500 characters are dropped with a note; the rest are validated.
 design_doc_advice_record() { # working directory -> verified URL
   local input advice
   input="$(head -c 65537)"
   (( ${#input} <= 65536 )) || { _design_doc_error 'advice is too large'; return 1; }
   advice="$(_design_doc_jq -cse 'include "design-result";
     if length == 1 then .[0] else empty end |
+    (if type == "object" then .advice | dr_advice_overlong else [] end) as $overlong |
+    (if $overlong == [] then . else .advice -= $overlong end) |
     select(type == "object" and keys == ["advice","content_sha256"]
       and (.content_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
       and (.advice | dr_lines("advice"))
@@ -407,9 +409,12 @@ design_doc_advice_record() { # working directory -> verified URL
     if [[ "$advice" == *'): design-result: '* ]]; then
       _design_doc_error "${advice#*): design-result: }"; return 1
     fi
-    _design_doc_error 'advice must be one {content_sha256, advice} object: at most 5 one-line items of at most 500 characters, none starting with a severity'
+    _design_doc_error 'advice must be one {content_sha256, advice} object: at most 5 one-line items, none starting with a severity'
     return 1
   }
+  _design_doc_jq -rs 'include "design-result"; dr_max_length as $maximum | .[0].advice
+    | dr_advice_overlong[] | "design-doc: dropped advice, longer than \($maximum) characters"
+      + " (\(length)): \(.[0:120] | gsub("[[:cntrl:]]"; "?"))"' <<<"$input" >&2
   design_doc_binding advise "$1" "$advice"
 }
 

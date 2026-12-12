@@ -64,10 +64,11 @@ else design_doc_advice_record /fixture; fi'''
     def test_invalid_boundaries_identify_field_and_limit(self):
         for field, maximum in (("findings", 50), ("advisories", 50), ("advice", 5)):
             cases = (([""], f"{field}[0]: length 0 is below minimum 1 characters"),
-                     (["x" * 501], f"{field}[0]: length 501 exceeds maximum 500 characters"),
                      (["x"] * (maximum + 1), f"{field}: item count {maximum + 1} exceeds maximum {maximum}"),
                      ([1], f"{field}[0]: expected a string"),
                      ("x", f"{field}: expected an array"))
+            if field != "advice":
+                cases += ((["x" * 501], f"{field}[0]: length 501 exceeds maximum 500 characters"),)
             cases += tuple((["x" + control], f"{field}[0]: control characters are forbidden")
                            for control in ("\n", "\t", "\0", "\x1f", "\x7f", "\x85", "\x9f"))
             for items, diagnostic in cases:
@@ -76,6 +77,16 @@ else design_doc_advice_record /fixture; fi'''
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, "")
                     self.assertIn(diagnostic, result.stderr)
+
+    def test_overlong_advice_is_dropped_and_reported(self):
+        for items, kept in ((["x" * 312, "y" * 617, "z" * 401], ["x" * 312, "z" * 401]),
+                            (["界" * 501], [])):
+            with self.subTest(sizes=[len(item) for item in items]):
+                original, result = self.record("advice", items)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {**original, "advice": kept})
+                self.assertEqual(result.stderr.count("dropped advice, longer than 500 characters"),
+                                 len(items) - len(kept))
 
 
 if __name__ == "__main__":

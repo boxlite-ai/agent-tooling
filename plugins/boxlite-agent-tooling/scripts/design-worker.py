@@ -140,6 +140,8 @@ def bridge(root, action, value=None):
         input=encoded(value) if value is not None else b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace")[-1000:] or "design state transition rejected")
+    # Recorder notes, such as dropped advice, reach the user on success too.
+    sys.stderr.write(result.stderr.decode(errors="replace")[-4000:])
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 

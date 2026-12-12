@@ -142,6 +142,12 @@ class OwnedWorker(unittest.TestCase):
         schema = json.loads((self.bin / "schema.json").read_text())["properties"]["advice"]
         self.assertIn("5", schema["description"])
         self.assertEqual(schema.get("maxItems"), 5 if host == "codex" else None)
+        queued.write_text(json.dumps({"advice": ["x" * 501, "keep this item"]}))
+        result = self.hook(host=host)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dropped advice, longer than 500 characters (501)", result.stderr)
+        self.assertEqual(self.record("advice")["advice"], ["keep this item"])
+        self.assertEqual(self.gate().returncode, 0)
 
     def test_referee_is_owned_blind_and_preserves_ordinary_outcomes(self):
         self.check_referee("codex")
