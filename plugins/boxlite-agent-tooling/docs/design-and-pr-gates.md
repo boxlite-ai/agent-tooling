@@ -17,7 +17,7 @@ Policy: `boxlite-design-doc`; commands: [Contributing](../CONTRIBUTING.md#pull-r
 | `agent-tooling-design-doc.json` | Canonical root, branch/detached HEAD, readable nonempty provider content, leading TL;DR under 40 words. |
 | `agent-tooling-design-audit.json` | Root, branch, URL, live-content SHA-256; automatic results require worker provenance, while human overrules retain their binding. |
 | `agent-tooling-design-advice.json` | Fresh advice bound to the verdict and its worker task ID, with advisor provenance; overrules need none. |
-| `agent-tooling-design-worker.json` | Owned task ID, exact snapshot, review and collection deadlines, consumed or aborted status. |
+| `agent-tooling-design-worker.json` | Owned task ID, exact snapshot, review and collection deadlines, consumed or aborted status; only the owning task aborts it, and an unreadable record fails runs with a diagnostic naming it. |
 
 An audit record without loop fields fails closed.
 
