@@ -238,11 +238,12 @@ rejects 'a severity label' \
 rejects 'more than five items' "$(jq -nc --arg s "$live" '{content_sha256:$s, advice:["a","b","c","d","e","f"]}')"
 rejects 'extra keys' "$(jq -nc --arg s "$live" '{content_sha256:$s, advice:[], verdict:"PASS"}')"
 rejects 'another design version' "$(jq -nc '{content_sha256:("0" * 64), advice:[]}')"
-# The rejection names the item cap the advice task states (#335 A/B: items of 583-789 characters).
+# An item over the cap the advice task states is dropped with a note (#335 A/B: items of 583-789 characters).
 too_long="$(jq -nc --arg s "$live" --arg a "$(printf 'Scope: %0500d' 0)" '{content_sha256:$s, advice:[$a]}')"
-rejects 'an item over 500 characters' "$too_long"
 said="$(cd "$scratch/repo" && bash "$fixture_cli" advice <<<"$too_long" 2>&1 >/dev/null)"
-equals 'the advice rejection names the 500-character cap' "$([[ "$said" == *'500 characters'* ]] && echo yes)" yes
+equals 'advice drops an item over 500 characters' "$(jq -c '.advice' "$git_dir/agent-tooling-design-advice.json")" '[]'
+equals 'the drop note names the 500-character cap' \
+  "$([[ "$said" == *'dropped advice, longer than 500 characters'* ]] && echo yes)" yes
 # A Why quote that closes its own sentence still ends at Try:, so the replacement is not a design quote.
 natural='TL;DR: keep it. Why: "Verify designs before edits." Try: "Audit every design first."'
 advise "$(jq -nc --arg a "$natural" '[$a]')" || { printf 'FAIL recording a closed quote\n'; fail=$((fail+1)); }

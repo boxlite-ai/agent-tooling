@@ -16,3 +16,12 @@ def dr_lines($field):
       error("design-result: \($field)[\($index)]: control characters are forbidden")
     else true end)
   end;
+
+def dr_max_length: $limits[0].maxLength;
+
+# Advice strings over the length limit, which the advice recorder drops; an array over its
+# item count stays whole, so dr_lines still rejects it.
+def dr_advice_overlong:
+  $limits[0] as $bounds |
+  if type == "array" and length <= $bounds.maxItems.advice
+  then map(select(type == "string" and length > $bounds.maxLength)) else [] end;

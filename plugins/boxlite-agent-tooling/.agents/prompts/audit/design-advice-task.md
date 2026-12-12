@@ -18,7 +18,7 @@ Advise on one audited design before any code is written.
 - Item: `<section>: <advice>. Why: <finding N | skill rule | "design quote" | quote+URL | file:line>. Try: <replacement text or step>`, one line of at most 500 characters.
 - At most 5 items, inside the design’s scope and non-goals; no new requirements, severity or verdict.
 - The gate shows advisories itself; advise on one only when you add something.
-- The recorder drops an item whose design quote, finding or `file:line` does not resolve.
+- The recorder drops an item over 500 characters, or whose design quote, finding or `file:line` does not resolve.
 - Return one advice JSON object on the owned completion channel; never invoke a recorder.
 
 {{probe_rules}}

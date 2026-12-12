@@ -40,6 +40,8 @@ Codex receives `minLength`, `maxLength`, `maxItems`, and a control-character pat
 Claude receives the pattern and explicit limit descriptions; its schema omits unsupported numeric bounds.
 Descriptions guide generation; the recorder enforces every bound and preserves accepted strings exactly.
 
+Advice over the length limit is the one exception to rejecting the whole result. The advice recorder drops each such item, notes it on stderr and records the rest. Findings and advisories over the limit still fail the run.
+
 For example, a 501-character first finding fails with `findings[0]: length 501 exceeds maximum 500 characters` on stderr.
 Invalid results publish no verdict or advice; the runner keeps its bounded diagnostic output without rewriting the judgment.
 
