@@ -39,10 +39,7 @@ worker_snapshot() {
   branch="$(_design_doc_context "$root")" || return 1
   directory="$(git -C "$root" rev-parse --absolute-git-dir)" || return 1
   if [[ -e "$directory/agent-tooling-design-worker.json" || -L "$directory/agent-tooling-design-worker.json" ]]; then
-    pending="$(_design_doc_worker_record "$directory/agent-tooling-design-worker.json")" || {
-      _design_doc_error "design worker record is unreadable or malformed: $directory/agent-tooling-design-worker.json; remove it once no design run is active"
-      return 1
-    }
+    pending="$(_design_doc_worker_record "$directory/agent-tooling-design-worker.json")" || return 1
     worker_reconcile "$directory" "$pending" || :
   fi
   binding="$(verdict_audit_read_single_record "$directory/agent-tooling-design-doc.json")" || return 1

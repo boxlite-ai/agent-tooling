@@ -757,6 +757,50 @@ sys.exit(result.returncode)
             if not child.stdout.closed:
                 child.communicate(timeout=10)
 
+    def test_lost_claim_keeps_the_winner_record(self):
+        (self.bin / "mode").write_text("pause")
+        payload = {"tool_name":"Bash","cwd":str(self.repo),"tool_input":{
+            "command":f'bash "{self.plugin}/scripts/design-doc.sh" run'}}
+        child = subprocess.Popen(["bash", str(self.plugin / ".agents/hooks/preflight-design-worker.sh")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.repo, env=self.env, text=True)
+        child.stdin.write(json.dumps(payload)); child.stdin.close(); child.stdin = None
+        try:
+            until = time.monotonic() + 10
+            while not (self.bin / "ready").exists() and child.poll() is None and time.monotonic() < until:
+                time.sleep(0.02)
+            self.assertTrue((self.bin / "ready").exists())
+            path = self.repo / ".git/agent-tooling-design-worker.json"
+            pending, identity = path.read_bytes(), path.stat().st_ino
+            # The loser's cleanup aborts with its own task ID; the winner's claim must survive it.
+            loser = self.hook()
+            self.assertNotEqual(loser.returncode, 0)
+            self.assertIn("a design worker already owns this assignment", loser.stderr)
+            self.assertEqual(path.read_bytes(), pending)
+            self.assertEqual(path.stat().st_ino, identity)
+            (self.bin / "release").write_text("release")
+            output, errors = child.communicate(timeout=10)
+            self.assertEqual(child.returncode, 0, output + errors)
+            self.assertEqual(self.record("worker")["status"], "consumed")
+            self.assertEqual(self.record("audit")["verdict"], "PASS")
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            if not child.stdout.closed:
+                child.communicate(timeout=10)
+
+    def test_unreadable_worker_record_is_named_by_runs_and_the_edit_gate(self):
+        self.assertEqual(self.hook().returncode, 0)
+        path = self.repo / ".git/agent-tooling-design-worker.json"
+        path.write_bytes(b"")
+        message = ("design worker record is unreadable or malformed: " + str(path)
+                   + "; remove it once no design run is active")
+        run, gate = self.hook(), self.gate()
+        for result in (run, gate):
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+        self.assertEqual(run.stderr.count(message), 1)
+        self.assertEqual(path.read_bytes(), b"")
+
     def accept_decision(self):
         spec = importlib.util.spec_from_file_location("worker_runtime", self.plugin / "scripts/design-worker.py")
         runtime = importlib.util.module_from_spec(spec)
