@@ -198,6 +198,7 @@ _design_doc_file_hash() { # path -> SHA-256 of its bytes, or nothing when it is 
   [[ ! -f "$1" ]] || verdict_audit_sha256 <"$1"
 }
 
+# Every reader, including the edit gate, reports the same recovery line on failure.
 _design_doc_worker_record() { # pending path -> bounded, typed assignment record
   verdict_audit_read_regular_state "$1" 1048576 record | jq -ce '
     select(type=="object" and keys==["expires","review_deadline","role","snapshot","status","task_id","task_sha256","worker_sha256"]
@@ -205,7 +206,8 @@ _design_doc_worker_record() { # pending path -> bounded, typed assignment record
       and (.task_id | type=="string" and test("^[0-9a-f]{32}$"))
       and all(.task_sha256,.worker_sha256; type=="string" and test("^[0-9a-f]{64}$"))
       and all(.expires,.review_deadline; type=="number" and .>0 and .==floor)
-      and .expires==.review_deadline+30 and (.snapshot | type=="object"))'
+      and .expires==.review_deadline+30 and (.snapshot | type=="object"))' && return
+  _design_doc_error "design worker record is unreadable or malformed: $1; remove it once no design run is active"
 }
 
 # Prints nothing and succeeds when an overrule, or a PASS with its advice,
