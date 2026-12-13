@@ -1064,6 +1064,32 @@ check_eq "live-generation discovery sleep is clamped to the remaining wait" \
       | jq -r 'select(.kind == "stream_error") | .reason')/$NO_LIVE_CLAMP_RC/$(( NO_LIVE_CLAMP_ELAPSED <= 3 ))" \
   "no_live_generation/1/1"
 
+# An ended generation for an open PR names the command that starts a new one.
+# The branch carries shell metacharacters: the hint must stay one argument.
+RECOVERY_BRANCH="feat/a b'\$(touch x)"
+RECOVERY_LOG="$TMP/recovery.jsonl"
+jq -nc --arg branch "$RECOVERY_BRANCH" '
+  {kind:"watch_start",watch_id:"ended-open",pr:"7",branch:$branch},
+  {kind:"watch_end",watch_id:"ended-open",pr:"7",branch:$branch,
+   reason:"no open PR found for branch"}' > "$RECOVERY_LOG"
+RECOVERY_COMMAND="$(with_deadline 6 env PR_WATCH_STREAM_WAIT=1 \
+  bash "$STREAM" "$RECOVERY_LOG" 1 | jq -r 'select(.kind == "stream_error") | .recovery // ""')"
+RECOVERY_ARGS=()
+[[ -n "$RECOVERY_COMMAND" ]] && eval "RECOVERY_ARGS=($RECOVERY_COMMAND)"
+check_eq "no live generation reports a quoted recovery command" \
+  "${#RECOVERY_ARGS[@]}|${RECOVERY_ARGS[1]:-}|${RECOVERY_ARGS[3]:-}|${RECOVERY_ARGS[5]:-}" \
+  "6|$(dirname "$STREAM")/pr-watch-start.sh|$RECOVERY_BRANCH|7"
+
+MERGED_LOG="$TMP/recovery-merged.jsonl"
+printf '%s\n' \
+  '{"kind":"watch_start","watch_id":"ended-merged","pr":"7","branch":"feat"}' \
+  '{"kind":"watch_end","watch_id":"ended-merged","pr":"7","branch":"feat","reason":"PR MERGED"}' \
+  > "$MERGED_LOG"
+check_eq "a merged PR gets no recovery command" \
+  "$(with_deadline 6 env PR_WATCH_STREAM_WAIT=1 bash "$STREAM" "$MERGED_LOG" 1 \
+      | jq -r 'select(.kind == "stream_error") | "\(.reason)/\(has("recovery"))"')" \
+  "no_live_generation/false"
+
 MISSING_ID_CLAMP_STARTED_AT="$(date +%s)"
 MISSING_ID_CLAMP_OUT="$(with_deadline 6 env PR_WATCH_STREAM_WAIT=2 \
   bash "$STREAM" "$NO_LIVE_CLAMP_LOG" 4 --watch-id never-published)"
@@ -3096,6 +3122,35 @@ mv "$SCRATCH_WATCHER" "$TMP/moved-watcher.sh"
   | env -u CLAUDECODE -u CODEX_SANDBOX -u AGENT_GATED bash "$PREPUSH" origin url >/dev/null 2>&1)
 check_eq "absent watcher does not fail the push" "$?" "0"
 mv "$TMP/moved-watcher.sh" "$SCRATCH_WATCHER"
+
+# A chained repository hook can still abort the push, so the watcher must arm
+# only after it passes; an aborted push otherwise spends the discovery window.
+chained_arm() {  # chained-exit-status
+  local chained_hook="$REPO/.git/hooks/pre-push" status result
+  mkdir -p "$REPO/.git/hooks"
+  printf '#!/bin/sh\ncat >/dev/null\nexit %s\n' "$1" > "$chained_hook"
+  chmod +x "$chained_hook"
+  kill_watchers
+  kill_tooling_arm
+  reset_state
+  (cd "$REPO" && printf 'refs/heads/feat %s refs/heads/feat %s\n' "$SHA" "$ZERO" \
+    | env -u CLAUDECODE -u CODEX_SANDBOX -u AGENT_GATED \
+      bash "$PREPUSH" origin "$TMP/origin.git" >/dev/null 2>&1)
+  status=$?
+  sleep 1
+  if pgrep -f "$SCRATCH_WATCHER --branch feat --sha $SHA" >/dev/null 2>&1 \
+     || compgen -G "$REPO/.git/pr-watch/*.lock" >/dev/null; then
+    result=armed
+  else
+    result=idle
+  fi
+  kill_tooling_arm
+  kill_watchers
+  rm -f "$chained_hook"
+  printf 'exit=%s %s' "$status" "$result"
+}
+check_eq "failing chained pre-push arms no watcher" "$(chained_arm 1)" "exit=1 idle"
+check_eq "passing chained pre-push still arms" "$(chained_arm 0)" "exit=0 armed"
 
 # ── 9. argument parsing ──────────────────────────────────────────────────────
 #

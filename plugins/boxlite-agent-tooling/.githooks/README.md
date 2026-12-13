@@ -68,7 +68,7 @@ A failed audit blocks the operation; a receipt only covers a push introducing
 exactly the audited commit, matching its parent, tree, and subject. After the
 chained hook succeeds (or is absent), the push may proceed.
 
-`pre-push` starts the watcher before transfer; the watcher waits for the commit and PR to appear remotely.
+`pre-push` starts the watcher after the chained hook succeeds, before transfer; the watcher waits for the commit and PR to appear remotely.
 
 - Watcher startup is best effort and also applies to human pushes.
 - `BOXLITE_PR_WATCH=0` disables startup.

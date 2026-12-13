@@ -155,13 +155,19 @@ Publish before deduplication, acknowledge exact IDs; full capacity stops polling
 
 `pr_watch_start` in `.agents/lib/pr-watch-state.sh` starts the complete supervisor in a new POSIX session before children.
 
-`.githooks/pre-push` and `.agents/watch/pr-watch-start.sh` await bounded readiness; repeated starts reuse live generations; caller cleanup cannot kill them, but reboot persistence is absent.
+Three callers await bounded readiness; repeated starts reuse live generations; caller cleanup cannot kill them, but reboot persistence is absent.
+
+| Caller | Starts when |
+| --- | --- |
+| `.githooks/pre-push` | The chained repository hook passes; an aborted push arms nothing. |
+| `.agents/hooks/post-remote-write-watch.sh` | A PR write succeeds and the branch heads an open PR; it binds that PR before printing the stream command. |
+| `.agents/watch/pr-watch-start.sh` | Run by hand, or from the `recovery` command a `no_live_generation` stream error carries when the last generation ended before its PR merged or closed. |
 
 ### PR delivery
 
 `.agents/hooks/post-remote-write-watch.sh` requests one ten-minute schedule/chat after push or direct PR commands. The agent verifies saved bindings using `.agents/prompts/watch/pr-watch-schedule.md`.
 
-A direct Bash call to the installed `gh-pr.sh` can attach an active session after a confirmed create or edit. The hook matches the checkout and existing watch, and the stream waits for that generation to identify the same PR URL.
+A direct Bash call to the installed `gh-pr.sh` can attach an active session after a confirmed create or edit. The hook matches the checkout, starts or reuses that PR's watch, and the stream waits for that generation to identify the same PR URL.
 
 Claude uses Monitor. Codex drains the stream through its active shell session. Existing schedules keep their own delivery state.
 

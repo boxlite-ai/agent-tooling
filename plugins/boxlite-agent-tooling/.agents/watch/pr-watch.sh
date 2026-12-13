@@ -1021,8 +1021,9 @@ wait_for_push_landed() {
   return 0
 }
 
-# A push may precede `gh pr create` by minutes. Polling for the PR to appear is
-# what lets one pre-push arm cover PR creation too — no `gh` hook needed.
+# A push may precede `gh pr create` by minutes. Polling for the PR to appear lets
+# one pre-push arm cover PR creation; a later PR write starts or reuses a watcher
+# for the branch's PR when this window has passed.
 resolve_pr_number() {
   [[ -n "$pr_number" ]] && return 0
   local deadline found

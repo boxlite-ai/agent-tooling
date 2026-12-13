@@ -435,9 +435,9 @@ run_push_audit "${1:-?}" "${2:-}"
 #
 # pre-push is the only choke point every agent AND every human passes through on
 # the way to the remote, and git has no post-push hook — so the watcher starts
-# here and waits for the push to land before polling. It also waits for a PR to
-# appear, which is what lets one arm cover a later `gh pr create` without hooking
-# `gh` (which has no hook system) at all.
+# here, after every pre-push check passes, and waits for the push to land before
+# polling. It also waits for a PR to appear; a later PR write that finds no live
+# watcher starts one from .agents/hooks/post-remote-write-watch.sh.
 #
 # Deliberately NOT gated on $is_agent: a watch is informational, and a human
 # pushing deserves the same CI signal an agent gets.
@@ -520,12 +520,11 @@ arm_pr_watch() {
        entries:$entries,omitted_refs:$omitted_refs}' \
     | verdict_audit_write_atomic "$manifest_path" 2>/dev/null || true
 }
-[[ "${BOXLITE_PR_WATCH:-1}" == "0" ]] || arm_pr_watch || true
-
 # --git-common-dir, not --git-path: see pre-commit (self-exec recursion).
+# The chained repository hook can still abort the push, so it runs before arming.
 chained="$(git rev-parse --git-common-dir)/hooks/pre-push"
 if [[ -x "$chained" && "$(realpath "$chained" 2>/dev/null)" != "$(realpath "$0" 2>/dev/null)" ]]; then
-  "$chained" "$@" < "$stdin_file"
-  exit $?
+  "$chained" "$@" < "$stdin_file" || exit $?
 fi
+[[ "${BOXLITE_PR_WATCH:-1}" == "0" ]] || arm_pr_watch || true
 exit 0
