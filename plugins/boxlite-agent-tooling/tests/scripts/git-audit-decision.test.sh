@@ -35,7 +35,8 @@ record_error() {
 select_kind() {
   kind="$1"; state="$scratch/$kind.json"
   context="$(jq -nc --arg root "$PWD" --arg session "$scope" --arg gate "$kind" \
-    '{repo_root:$root,session:$session,epoch:"0",branch:"feature",gate:$gate}')"
+    '{repo_root:$root,session:$session,branch:"feature",gate:$gate}
+      + if $gate == "verdict" then {epoch:"0"} else {} end')"
   decision="$PWD/.agents/state/$kind-audit-decision-request-$scope.json"
 }
 reject_prepare() {
@@ -187,8 +188,6 @@ jq '.version=1 | del(.accepted_at) | .question_tool_id="old-card" | .response="S
   | .spec.minimum_words=1' "$decision" > "$scratch/version1-stop"
 cp "$scratch/version1-stop" "$decision"
 user_prompt 'Continue with the current task' >/dev/null
-new_epoch="$(cat ".agents/state/verdict-prompt-epoch.$scope")"
-context="$(jq -c --arg epoch "$new_epoch" '.epoch=$epoch' <<<"$context")"
 state="$scratch/push-new-epoch.json"
 next_action="$(jq -nc --argjson context "$context" '{context:$context}' |
   bash "$cli" next-action "$state")"

@@ -24,7 +24,8 @@ for kind in verdict commit push; do
     now="$(date +%s)"; deadline="$((now + 600))"
     [[ "$timing" != elapsed ]] || deadline="$((now - 1))"
     context="$(jq -nc --arg root "$scratch" --arg kind "$kind" --arg session "$kind-$timing" \
-      '{repo_root:$root,session:$session,epoch:"1",branch:"main",gate:$kind}')"
+      '{repo_root:$root,session:$session,epoch:"1",branch:"main",gate:$kind}
+        | if .gate == "verdict" then . else del(.epoch) end')"
     if [[ "$kind" == verdict ]]; then
       result="$(jq -nc '{branch:"main",head:("a"*40),tree_hash:("b"*40),generation:"generation-1",
         verdict:"PASS",proof:[],findings:[],advisories:["unchecked at deadline: execution records remain unread"]}')"

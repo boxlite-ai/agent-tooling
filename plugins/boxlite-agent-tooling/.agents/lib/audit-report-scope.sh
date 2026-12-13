@@ -3,17 +3,15 @@
 # The task producer/start handler publishes ownership before any report tool runs.
 
 _audit_report_task_live() { # canonical root, scope, auditor, task JSON
-  local repo="$1" scope="$2" auditor="$3" task="$4" context history epoch retained
+  local repo="$1" scope="$2" auditor="$3" task="$4" context history retained
   context="$(jq -c .context <<< "$task")" || return 1
   history="$(audit_reflection_gate "$context" inspect)" || return 1
   jq -e --argjson task "$task" '
     .state.context == $task.context and
     (.state.attempts[-1] | .id == $task.attempt_id and .outcome == null
       and .input.deadline == $task.deadline)' <<< "$history" >/dev/null || return 1
-  if [[ "$auditor" == commit-push-auditor ]]; then
-    epoch="$(verdict_audit_read_single_record "$repo/.agents/state/verdict-prompt-epoch.$scope")" || return 1
-    jq -e --arg epoch "$epoch" '.context.epoch == $epoch' <<< "$task" >/dev/null
-  else
+  # A commit/push task is live while its subject-keyed attempt is open (#756).
+  if [[ "$auditor" != commit-push-auditor ]]; then
     retained="$(audit_request_context_read "$repo" "$scope")" || return 1
     jq -e --argjson retained "$retained" '
       .generation == ($retained.request | split(" ")[0]) and

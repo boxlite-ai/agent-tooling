@@ -34,7 +34,8 @@ expect() { # status, diagnostic substring, command...
 prepare() { # kind, epoch
   kind="$1"
   context="$(jq -nc --arg root "$repo" --arg kind "$kind" --arg epoch "$2" \
-    '{repo_root:$root,session:"s",epoch:$epoch,branch:"main",gate:$kind}')"
+    '{repo_root:$root,session:"s",epoch:$epoch,branch:"main",gate:$kind}
+    | if .gate == "verdict" then . else del(.epoch) end')"
   binding="$(jq -nc --arg kind "$kind" '
     {branch:"main",head:("a"*40)} + if $kind == "verdict" then
       {tree_hash:("b"*40),generation:"g"} else

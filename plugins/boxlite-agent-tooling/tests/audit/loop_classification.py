@@ -199,8 +199,11 @@ class HistoryInspection(unittest.TestCase):
     def check_two_errors(self, name):
         with tempfile.TemporaryDirectory() as directory:
             root = str(Path(directory).resolve())
-            context = {"repo_root": root, "session": "loop-fixture", "epoch": "1",
+            # Commit/push histories are keyed by their Git subject, not the epoch (#756).
+            context = {"repo_root": root, "session": "loop-fixture",
                        "branch": "main", "gate": name}
+            if name == "verdict":
+                context["epoch"] = "1"
 
             def gate(operation, identity="", payload=None):
                 result = subprocess.run(

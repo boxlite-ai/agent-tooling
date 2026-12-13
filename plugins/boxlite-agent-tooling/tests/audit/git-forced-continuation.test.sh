@@ -38,7 +38,7 @@ session() {
   printf '901-902-1\n' > "$repo/.agents/state/verdict-prompt-epoch.$scope"
   context="$(jq -nc --arg root "$(cd "$repo" && pwd -P)" --arg scope "$scope" \
     --arg branch "$(git -C "$repo" branch --show-current)" \
-    '{repo_root:$root,session:$scope,epoch:"901-902-1",branch:$branch,gate:"commit"}')"
+    '{repo_root:$root,session:$scope,branch:$branch,gate:"commit"}')"
   link="$repo/.agents/state/auditor-control/audit-task.$scope.commit-push-auditor.json"
   rm -f "$repo/.agents/state/last-audit.json"
   printf 'change\n' >> "$repo/source"
