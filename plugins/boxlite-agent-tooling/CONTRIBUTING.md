@@ -35,7 +35,7 @@ Plugin suites and fixtures live under [`tests/`](tests/) by subsystem. Bootstrap
 - Shell suites source [`tests/lib/assert.sh`](tests/lib/assert.sh) for `check_*` assertions and the `RESULT` line.
 - `make test:bootstrap` runs the installer and both host bootstrap suites. Run [prompt rules](../../tests/bootstrap/prompt-rules.test.sh) separately.
 - `TEST_FILTER` matches suite path substrings. For example, `TEST_FILTER=tests/` selects every shell suite in the chosen Make target.
-- Run each Python skill suite with `python3 -m unittest discover -s plugins/boxlite-agent-tooling/tests/skills/<skill>`.
+- `make test:skills` runs every skill suite: shell suites, then `unittest` discovery per skill folder; the `test | skills` job in [CI](../../.github/workflows/ci.yml) runs it on Linux.
 
 API changes also require `make test:api-compatibility test:api-lint` with oasdiff 1.33.0 or `OASDIFF_BIN`.
 

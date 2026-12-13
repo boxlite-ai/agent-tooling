@@ -113,7 +113,7 @@ A prose slip then costs seconds, not an audit round.
 | Extended violating block | Reported, because its count changed. |
 | Any listed line | Exit 1; the gate refuses the commit with `recover`, shows the first five lines with a count of the rest, and writes no audit task. |
 | Merge, cherry-pick or revert in progress, push, or `COMMIT_WRITING_CHECK=0` | Skipped. |
-| Copied file under `references/` whose bytes match the SHA-256 in the staged `references/sources.json` beside it | Skipped, because upstream text must stay byte-identical; an edited or unrecorded file is measured ([design #747](https://github.com/boxlite-ai/agent-tooling/issues/747)). |
+| Copied file under `references/` whose bytes match the SHA-256 in the staged `references/sources.json` beside it | Skipped, because upstream text must stay byte-identical; an edited or unrecorded file is measured ([design #747](https://github.com/boxlite-ai/agent-tooling/issues/747)). The hash is self-recorded, so the commit audit, not this check, compares copies with upstream ([#753](https://github.com/boxlite-ai/agent-tooling/issues/753)). |
 | File over 1 MiB or unreadable | Exit 2 naming the file; the gate refuses the commit. |
 
 Each line reads `path: rule count (limit N): excerpt`.
