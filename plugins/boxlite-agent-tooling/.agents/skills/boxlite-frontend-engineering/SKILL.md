@@ -25,7 +25,7 @@ Apply `boxlite-clean-code` for general design and test quality.
 
 | Area | Rule |
 | --- | --- |
-| Semantics | Native elements first; ARIA only to fill gaps, with its keyboard behavior ([APG](references/index.md#linked-sources)) |
+| Semantics | Native elements first; ARIA only to fill gaps, with its keyboard behavior ([APG](references/apg/read-me-first-practice.html)) |
 | Names | Every control has an accessible name; icon-only buttons need `aria-label` |
 | Contrast | WCAG 2 ratios decide: 4.5:1 text, 3:1 large text and UI parts; APCA is advice only |
 | Focus | Visible `:focus-visible` on every control, never hidden by sticky elements |
@@ -114,5 +114,5 @@ Load a reference only when the task needs its area.
 | Interaction and accessibility | [Vercel guidelines](references/vercel/web-interface-guidelines.md), [APG keyboard](references/index.md#linked-sources) |
 | React | [Rules of React](references/react/rules-index.md), [effects](references/react/you-might-not-need-an-effect.md), [performance](references/notes/react-performance.md) |
 | TypeScript and JavaScript | [Google TS guide](references/google/tsguide.md), [Airbnb JS guide](references/airbnb/javascript.md) (pre-hooks; JS only) |
-| Tests | [Testing Library](references/index.md#linked-sources), [Playwright](references/playwright/best-practices-js.md) |
+| Tests | [Testing Library](references/testing-library/guiding-principles.mdx), [Playwright](references/playwright/best-practices-js.md) |
 | Performance | [Core Web Vitals notes](references/notes/web-vitals.md) |
