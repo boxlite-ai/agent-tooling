@@ -89,6 +89,26 @@ run_check no-browser --browser "$scratch/no-such-browser" "$base/clean.html"
 [[ $status == 2 && "$err" == *"npx playwright@1.66.0 install chromium"* ]] || fail "missing browser: status $status, stderr: $err"
 ok "missing browser exits 2 and names the install command"
 
+printf '#!/bin/sh\nexit 1\n' > "$scratch/broken-browser"
+chmod +x "$scratch/broken-browser"
+run_check broken-browser --browser "$scratch/broken-browser" "$base/clean.html"
+[[ $status == 2 && "$err" == *"an agent sandbox may block it"* ]] || fail "browser that fails to start: status $status, stderr: $err"
+ok "an installed browser that fails to start exits 2 with the sandbox hint"
+
+run_check many "$base/many.html"
+[[ $status == 0 && "$out" == *"focus check stopped at its 50-stop limit"* ]] || fail "many controls: status $status, stdout: $out"
+jq -e '.[0].focusCapped == true' "$scratch/out-many/report.json" >/dev/null || fail "report.json lacks focusCapped"
+ok "a page past 50 tab stops reports the limit and exits 0"
+
+run_check offset "$base/offset.html"
+[[ $status == 0 && "$out" != *focus-visible* ]] || fail "offset ring reported missing: status $status, stdout: $out"
+ok "a focus ring drawn 10 px outside its control passes"
+
+run_check query "$base/clean.html?tab=a" "$base/clean.html?tab=b"
+shots="$(find "$scratch/out-query" -name '*.png' | wc -l | tr -d ' ')"
+[[ $status == 0 && $shots == 6 ]] || fail "query URLs: status $status, $shots screenshots"
+ok "URLs that differ only by query keep separate screenshots"
+
 run_check down "http://127.0.0.1:9/"
 [[ $status == 2 && "$err" == *"start the app or fix the URL"* ]] || fail "unreachable app: status $status, stderr: $err"
 ok "unreachable app exits 2"

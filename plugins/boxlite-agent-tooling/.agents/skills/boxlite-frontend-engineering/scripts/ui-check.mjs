@@ -13,8 +13,12 @@ import { fileURLToPath } from 'node:url';
 const WIDTHS = [375, 768, 1280];
 const VIEWPORT_HEIGHT = 900;
 const MAX_TAB_STOPS = 50;
+// Pixels around a focused element compared for a visible change; an 8 px offset plus an 8 px ring fits.
+const FOCUS_MARGIN = 16;
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BROWSER_HINT = 'install Google Chrome or Microsoft Edge, or run: npx playwright@1.66.0 install chromium';
+const SANDBOX_HINT = 'a browser is installed but failed to start; an agent sandbox may block it, so rerun outside the sandbox';
+const MISSING_BROWSER = /is not found|doesn't exist|ENOENT/i;
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 
 class SetupError extends Error {}
@@ -93,12 +97,14 @@ async function launch(chromium, browserPath) {
   for (const options of attempts) {
     try { return await chromium.launch(options); } catch (error) { errors.push(error.message.split('\n')[0]); }
   }
-  throw new SetupError(`no browser could start (${errors.join('; ')}); ${BROWSER_HINT}`);
+  const hint = errors.every((message) => MISSING_BROWSER.test(message)) ? BROWSER_HINT : SANDBOX_HINT;
+  throw new SetupError(`no browser could start (${errors.join('; ')}); ${hint}`);
 }
 
 function slugFor(url) {
-  const { host, pathname } = new URL(url);
-  return `${host}${pathname}`.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
+  const { host, pathname, search } = new URL(url);
+  const base = `${host}${pathname}`.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
+  return search ? `${base}-q${createHash('sha256').update(search).digest('hex').slice(0, 6)}` : base;
 }
 
 async function open(browser, url, width) {
@@ -114,11 +120,13 @@ async function open(browser, url, width) {
 }
 
 // Tabs through the page; an element whose pixels don't change on focus has no visible indicator.
+// Neighbors keep one state across both screenshots, so only the focused element can change them.
 async function checkFocus(page) {
   const stops = [];
   const missing = [];
   let first = null;
-  for (let i = 0; i < MAX_TAB_STOPS; i += 1) {
+  let capped = false;
+  for (;;) {
     await page.keyboard.press('Tab');
     const handle = await page.evaluateHandle(() => document.activeElement);
     const element = handle.asElement();
@@ -131,13 +139,20 @@ async function checkFocus(page) {
     });
     if (!info) break;
     if (first && await element.evaluate((node, firstNode) => node === firstNode, first)) break;
+    if (stops.length === MAX_TAB_STOPS) { capped = true; break; }
     first ??= element;
     stops.push(info.name);
     await element.scrollIntoViewIfNeeded();
     await page.waitForTimeout(100);
     const box = await element.boundingBox();
     if (!box || box.width === 0 || box.height === 0) continue;
-    const clip = { x: Math.max(0, box.x - 4), y: Math.max(0, box.y - 4), width: box.width + 8, height: box.height + 8 };
+    const viewport = page.viewportSize();
+    const x = Math.max(0, box.x - FOCUS_MARGIN);
+    const y = Math.max(0, box.y - FOCUS_MARGIN);
+    const right = Math.min(viewport.width, box.x + box.width + FOCUS_MARGIN);
+    const bottom = Math.min(viewport.height, box.y + box.height + FOCUS_MARGIN);
+    if (right <= x || bottom <= y) continue;
+    const clip = { x, y, width: right - x, height: bottom - y };
     const focused = await page.screenshot({ clip });
     await element.evaluate((node) => node.blur());
     await page.waitForTimeout(100);
@@ -145,7 +160,7 @@ async function checkFocus(page) {
     await element.evaluate((node) => node.focus());
     if (focused.equals(unfocused)) missing.push(info.selector);
   }
-  return { stops, missing };
+  return { stops, missing, capped };
 }
 
 function contrastDetail(node) {
@@ -161,6 +176,7 @@ async function checkUrl(deps, browser, url, outDir) {
   };
   const shots = [];
   let order = [];
+  let focusCapped = false;
   for (const width of WIDTHS) {
     const { context, page } = await open(browser, url, width);
     try {
@@ -177,6 +193,7 @@ async function checkUrl(deps, browser, url, outDir) {
       shots.push(shot);
       const focus = await checkFocus(page);
       if (width === WIDTHS[WIDTHS.length - 1]) order = focus.stops;
+      focusCapped ||= focus.capped;
       for (const selector of focus.missing) {
         record(`focus-visible ${selector}`, { impact: 'serious', id: 'focus-visible', target: selector }, width);
       }
@@ -184,7 +201,7 @@ async function checkUrl(deps, browser, url, outDir) {
       await context.close();
     }
   }
-  return { url, violations: [...found.values()], screenshots: shots, focusOrder: order };
+  return { url, violations: [...found.values()], screenshots: shots, focusOrder: order, focusCapped };
 }
 
 function report(result, axeVersion) {
@@ -195,6 +212,9 @@ function report(result, axeVersion) {
   }
   lines.push(`ui-check: screenshots ${result.screenshots.join(' ')}`);
   lines.push(`ui-check: focus order: ${result.focusOrder.join(' → ') || '(no focusable elements)'}`);
+  if (result.focusCapped) {
+    lines.push(`ui-check: focus check stopped at its ${MAX_TAB_STOPS}-stop limit; later controls were not checked`);
+  }
   return lines.join('\n');
 }
 

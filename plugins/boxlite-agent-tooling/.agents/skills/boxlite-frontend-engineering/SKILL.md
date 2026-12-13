@@ -9,14 +9,14 @@ Apply `boxlite-clean-code` for general design and test quality.
 
 ## Precedence
 
-- The repo's design system, tokens, components, lint and tsconfig win over this skill; say when you follow them instead.
-- Restate the rules below that matter for the task in your plan; rules read once are often dropped later.
-- No page templates: build from the task's real content and the repo's components.
+- The repo's design system, tokens, components, lint and tsconfig win over this skill; say when they do.
+- Restate the rules that matter in your plan; rules read once are often dropped.
+- No page templates: build from the task's real content and components.
 
 ## Plan new UI
 
 1. Name the subject, audience, and the screen's main job.
-2. Without a repo design system, write tokens first: 4–6 named colors, type roles, one spacing base, a layout sketch.
+2. Without a design system, write tokens first: 4–6 named colors, type roles, one spacing base, a layout sketch.
 3. List every state: empty, loading, error, success, and long or missing content.
 4. Compare the plan with generic defaults in the [Anthropic guide](references/anthropic/frontend-design.md); change what any page would get.
 5. When the brief leaves the visual direction open and no system exists, ask the user.
@@ -79,7 +79,7 @@ Recommend, never change unasked:
 
 ## Verify
 
-Run on every UI change, with the app running.
+Run on every UI change with the app running.
 
 1. Run the check on each changed page:
 
@@ -88,9 +88,9 @@ Run on every UI change, with the app running.
    ```
 
 2. Fix every violation and rerun until it exits 0.
-3. Open each screenshot in `.ui-check/`; compare it with the plan and look for overlap, clipping, and broken states.
-4. Review meaning that axe can't judge: alt text, labels, link text, heading order.
-5. Run the repo's tests, type check, and lint; accessibility fixes must not break behavior.
+3. Open each screenshot in `.ui-check/`; check it with the plan for overlap, clipping, and broken states.
+4. Review what axe can't judge: alt text, labels, link text, heading order.
+5. Run the repo's tests, type check, and lint; fixes mustn't break behavior.
 
 | Exit | Meaning |
 | --- | --- |
@@ -99,9 +99,10 @@ Run on every UI change, with the app running.
 | 2 | Setup failed; stderr names the fix; never skip the check |
 
 The first run installs pinned Playwright and axe into a user cache and needs npm access.
-It uses installed Chrome or Edge; otherwise run `npx playwright@1.66.0 install chromium`.
+It uses Chrome, Edge, or `npx playwright@1.66.0 install chromium`; agent sandboxes may block launch.
+Rings over 16 px outside a control count as missing; it says when it stops at 50 tab stops.
 
-Report the check's exit code, remaining violations, screenshots viewed, and checks that couldn't run.
+Report the exit code, remaining violations, screenshots viewed, and checks that couldn't run.
 
 ## References
 

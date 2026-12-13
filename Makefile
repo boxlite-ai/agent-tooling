@@ -10,7 +10,7 @@ API_SHELL := $(P)/scripts/api-compatibility.sh \
   $(P)/.githooks/pre-push $(PLUGIN_TESTS)/git/githooks.test.sh
 
 .PHONY: test\:subagent test\:verdict test\:architecture test\:parity test\:guidance test\:writing
-.PHONY: test\:api-compatibility test\:plugin test\:api-lint test\:guidance-check test\:bootstrap
+.PHONY: test\:api-compatibility test\:plugin test\:api-lint test\:guidance-check test\:bootstrap test\:skills
 
 test\:bootstrap:
 	@for suite in $(addprefix $(BOOTSTRAP_TESTS)/,install.test.sh claude-plugin-bootstrap.test.sh codex-plugin-bootstrap.test.sh); do \
@@ -46,6 +46,15 @@ test\:plugin:
 	@find $(PLUGIN_TESTS) -type f -name '*.test.sh' -print | sort | while IFS= read -r suite; do \
 	  case "$$suite" in *"$$TEST_FILTER"*) ;; *) continue ;; esac; \
 	  echo "Running $$suite"; bash "$$suite" || exit $$?; \
+	done
+
+# Every skill suite: shell suites, then one unittest discovery per folder holding Python tests.
+test\:skills:
+	@find $(PLUGIN_TESTS)/skills -type f -name '*.test.sh' -print | sort | while IFS= read -r suite; do \
+	  echo "Running $$suite"; bash "$$suite" || exit $$?; \
+	done
+	@find $(PLUGIN_TESTS)/skills -type f -name 'test_*.py' -exec dirname {} \; | sort -u | while IFS= read -r dir; do \
+	  echo "Running $$dir"; python3 -m unittest discover -s "$$dir" -p 'test_*.py' || exit $$?; \
 	done
 
 test\:api-lint:
