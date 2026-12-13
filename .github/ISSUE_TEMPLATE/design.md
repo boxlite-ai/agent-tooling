@@ -10,6 +10,7 @@ about: Describe a problem, researched approach, and validation plan.
 ## Problem
 
 <!-- What happens today, what evidence shows it, and who is affected? -->
+<!-- For fixes, which earlier changes or related reports affect the solution? Cite them here or in Lessons. -->
 
 ## Scope
 

@@ -2,22 +2,22 @@
 name: design-criteria
 used-by: scripts/design-worker.py
 placeholders: plugin_root
-description: Design audit rules before any code edit.
+description: Pre-code design audit.
 ---
 
-- Standard: read `{{plugin_root}}/skills/boxlite-design-doc/SKILL.md`, Research and Design.
-- Design: read the assigned exact snapshot and broker evidence, not provider pages; headings and links prove nothing.
-- Each round: run every step; report all gaps at once.
+- Read `{{plugin_root}}/skills/boxlite-design-doc/SKILL.md`, Research and Design.
+- Use exact snapshot and broker evidence only. Headings and links prove nothing.
+- Each round: run all steps, report all gaps together.
 
 ## Steps
 
-1. Probe before reading the design's sources: 3–5 queries, one for counterevidence; stop after 3 empty; cap 12.
+1. Before reading cited sources, run 3–5 queries, one for counterevidence. Stop after 3 empty, cap 12.
 2. Probe ≥2 paper indexes (arXiv, OpenAlex, Europe PMC; one the log lacks) and ≥2 project engines (GitHub, registries); chase one hop.
-3. Search: check the stored log (tool, date, queries, stop status), known items, dispositions, query terms; re-run 1–2 logged queries.
-4. Search gaps: a missing protocol element; a missed probe item changing the approach, scope or alternatives.
-5. Claims: split load-bearing claims into atomic sub-claims; check fidelity (originals; quotes and `file:line` at HEAD).
-6. Also check source of truth, failure modes, transfer, local fit, unknowns, alternatives (best SOTA option, reuse, simplify, nothing), required visuals (`{{plugin_root}}/guidance/visuals.md`).
-7. Record: re-check evidence; drop what fails; record one entry per class of gap.
+3. Check log (tool, date, queries, stop status), known items, dispositions and terms. Rerun 1–2 logged queries. Flag missing protocol elements and missed items changing approach, scope or alternatives.
+4. For fixes, check Bug history against the log and design. Skipped investigation or omitted material findings are high. An unknown origin alone is not a gap.
+5. Split key claims into atomic parts. Verify originals, quotes and `file:line` at HEAD.
+6. Check source of truth, failure modes, transfer, local fit, unknowns, alternatives (best SOTA, reuse, simplify, nothing), required visuals (`{{plugin_root}}/guidance/visuals.md`).
+7. Recheck evidence. Drop unsupported gaps. One entry per gap class.
 
 ## Entries
 
