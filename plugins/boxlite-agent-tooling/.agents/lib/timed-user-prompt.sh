@@ -73,14 +73,15 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
       and (user_question_policy(.prefix) as $policy | $policy != null and .fallback == $policy.fallback);
     def git_decision: .fallback == "reflect-again";
     def review: .spec.prefix == "reviewed:";
+    def disclosure: .spec.prefix == "design-disclosure:";
     def integer: type == "number" and . >= 0 and floor == .;
     def checked_reply($request):
       select(line) | select($request.spec.prefix != "reviewed:" or utf8bytelength <= 1024) |
       user_question_directive |
       select(.id == $request.id and .prefix == $request.spec.prefix) |
       select(.prefix as $prefix | .answer | user_question_answer_valid($prefix));
-    def split_choice:
-      .prefix == "pr-size-exception:" and .answer == user_question_policy(.prefix).choices[1];
+    def declined:
+      (.prefix | IN("pr-size-exception:", "design-disclosure:")) and .answer == user_question_policy(.prefix).choices[1];
     def valid:
       type == "object" and .version == 2 and (.spec | spec)
       and (keys == ["accepted_at","created_at","deadline","fallback_delivered","id","response","spec","status","version"])
@@ -93,21 +94,23 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
         if .status | IN("accepted","consumed") then
           (.accepted_at | integer) and .accepted_at >= .created_at
           and (.spec.prefix == "design-decision:" or .accepted_at < .deadline)
-          and ((.response | checked_reply($request) | split_choice | not) // false)
+          and ((.response | checked_reply($request) | declined | not) // false)
         elif .status == "declined" then
-          .accepted_at == null and ((.response | checked_reply($request) | split_choice) // false)
+          .accepted_at == null and ((.response | checked_reply($request) | declined) // false)
         else .accepted_at == null and .response == "" end)
       and (if .fallback_delivered then (.status | IN("expired","declined")) else true end);
     if . != null and (record_ok | not) then error("invalid confirmation state") else . end |
     if . != null and ($now < .created_at or (.accepted_at != null and $now < .accepted_at))
       then error("clock moved backwards") else . end |
     if . != null and ((.status == "pending" and $now >= .deadline)
+        or (disclosure and .status == "accepted" and $now >= .deadline)
         or (review and .status == "accepted" and $now - .accepted_at > 600))
       then .status = "expired" | .accepted_at = null | .response = "" else . end |
     if $op == "request" then
       ($arg | fromjson) as $spec |
       if ($spec | spec | not) then error("invalid confirmation specification")
-      elif . == null or .spec != $spec or .status == "consumed" then
+      elif . == null or .spec != $spec or .status == "consumed"
+           or (disclosure and .status == "expired") then
         {version:2,id:$id,spec:$spec,created_at:$now,deadline:($now+300),
          accepted_at:null,status:"pending",response:"",fallback_delivered:false}
       else . end
@@ -125,7 +128,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
       then error("confirmation is no longer pending")
       else ($reply | checked_reply($request) // null) as $answer |
         if $answer == null then error("response does not match this confirmation")
-        elif ($answer | split_choice) then .status = "declined" | .response = $reply
+        elif ($answer | declined) then .status = "declined" | .response = $reply
         else .status = "accepted" | .response = $reply | .accepted_at = $now | .fallback_delivered = false end
       end
     elif $op == "consume" then

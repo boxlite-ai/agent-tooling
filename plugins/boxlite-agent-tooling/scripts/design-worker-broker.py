@@ -133,7 +133,8 @@ def prefetch(design_url, curl, deadline, identifiers=()):
         return []
     try:
         public = json.loads(public_fetch(f"https://api.github.com/repos/{match[1]}/issues/{match[2]}", curl, identifiers))
-        if public.get("html_url") != design_url or not isinstance(public.get("body"), str):
+        if (not isinstance(public, dict) or public.get("html_url") != design_url
+                or public.get("pull_request") is not None or not isinstance(public.get("body"), str)):
             return []
     except (ValueError, OSError, queue.Empty):
         return []

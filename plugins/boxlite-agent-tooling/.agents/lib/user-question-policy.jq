@@ -8,6 +8,8 @@ def user_question_policy($prefix):
         choices:["Bypass limit", "Split PR"]},
       "reviewed:": {template:"questions/timed-question-review", fallback:"keep-draft",
         choices:["Keep draft", "Show diff"]},
+      "design-disclosure:": {template:"questions/timed-question-disclosure", fallback:"keep-private",
+        choices:["Approve", "Decline"]},
       "design-decision:": {template:"questions/timed-question-design", fallback:"keep-blocked",
         choices:["Redesign", "Reflect again", "Overrule"]}
     }[$prefix]

@@ -48,6 +48,12 @@ user_question() (  # operation, plugin root, operation arguments
       } <<<"$fields"
       args=("prefix=$prefix" "id=$id" "label_1=$label_1" "label_2=$label_2")
       if [[ -n "$label_3" ]]; then args+=("label_3=$label_3"); fi
+      if [[ "$prefix" == design-disclosure: ]]; then
+        local field
+        for field in host role snapshot tree head profile; do
+          args+=("$field=$(jq -er --arg key "$field" '.spec.binding[$key] | strings' <<<"$request")") || return 2
+        done
+      fi
       question="$(user_question render "$question_root" "$template" "${args[@]}")" || return 2
       question="$(user_question ask "$question_root" "$question" "")" || return 2
       deadline="$(jq -er .deadline <<<"$request")" || return 2
