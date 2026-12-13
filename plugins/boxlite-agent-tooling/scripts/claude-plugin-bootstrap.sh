@@ -53,12 +53,15 @@ if [[ "$mode" == "--check" ]]; then
     printf 'agent-tooling: Claude bootstrap state is not writable: %s\n' "$state_dir" >&2
     exit 2
   }
+  # Only SessionStart rewrites this session's result, so name the events that rerun it.
+  retry_hint='agent-tooling: run /clear or start a new Claude Code session to retry'
   if [[ -s "$failure_file" ]]; then
     cat "$failure_file" >&2
+    printf '%s\n' "$retry_hint" >&2
     exit 2
   fi
   [[ -s "$success_file" ]] || {
-    printf 'agent-tooling: Claude bootstrap did not complete for session %s\n' "$session_id" >&2
+    printf 'agent-tooling: Claude bootstrap did not complete for session %s\n%s\n' "$session_id" "$retry_hint" >&2
     exit 2
   }
   exit 0
