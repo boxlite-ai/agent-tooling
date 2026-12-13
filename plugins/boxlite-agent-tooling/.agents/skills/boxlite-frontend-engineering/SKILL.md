@@ -66,7 +66,7 @@ Details: [Tailwind notes](references/notes/tailwind.md).
 
 ## Tests
 
-- Query by role, then label, then text; test IDs last ([Testing Library](references/index.md#linked-sources)).
+- Query by role, then label, then text; test IDs last ([Testing Library](references/testing-library/queries-about.mdx)).
 - In Playwright, use user-facing locators and web-first assertions such as `await expect(x).toBeVisible()`.
 - Test behavior a user sees; mock third-party services at the network layer.
 
@@ -111,7 +111,7 @@ Load a reference only when the task needs its area.
 | Task area | Read |
 | --- | --- |
 | Visual direction | [Anthropic frontend-design](references/anthropic/frontend-design.md) |
-| Interaction and accessibility | [Vercel guidelines](references/vercel/web-interface-guidelines.md), [APG keyboard](references/index.md#linked-sources) |
+| Interaction and accessibility | [Vercel guidelines](references/vercel/web-interface-guidelines.md), [APG keyboard](references/apg/keyboard-interface-practice.html) |
 | React | [Rules of React](references/react/rules-index.md), [effects](references/react/you-might-not-need-an-effect.md), [performance](references/notes/react-performance.md) |
 | TypeScript and JavaScript | [Google TS guide](references/google/tsguide.md), [Airbnb JS guide](references/airbnb/javascript.md) (pre-hooks; JS only) |
 | Tests | [Testing Library](references/testing-library/guiding-principles.mdx), [Playwright](references/playwright/best-practices-js.md) |
