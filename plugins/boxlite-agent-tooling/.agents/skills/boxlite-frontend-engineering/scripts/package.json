@@ -1,0 +1,9 @@
+{
+  "name": "boxlite-ui-check",
+  "private": true,
+  "description": "Pinned browser and accessibility dependencies for ui-check.mjs.",
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "playwright": "1.66.0"
+  }
+}

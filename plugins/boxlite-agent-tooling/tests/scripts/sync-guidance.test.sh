@@ -77,7 +77,7 @@ fi
 # other line must be free of repo-, path-, and toolchain-specific residue.
 # Shared skill identifiers and the upstream issue destination apply to every consumer.
 # shellcheck disable=SC2016 # Match literal Markdown backticks.
-leaks="$(tail -n +2 "$CANON" | sed -e 's/`boxlite-writing`//g' -e 's/`boxlite-clean-code`//g' -e 's/`boxlite-design-doc`//g' -e 's/`boxlite-pr-preparation`//g' -e 's|(https://github\.com/boxlite-ai/agent-tooling/issues)||g' | grep -inE 'boxlite|imagemanager|jailer' || true)"
+leaks="$(tail -n +2 "$CANON" | sed -e 's/`boxlite-writing`//g' -e 's/`boxlite-clean-code`//g' -e 's/`boxlite-frontend-engineering`//g' -e 's/`boxlite-design-doc`//g' -e 's/`boxlite-pr-preparation`//g' -e 's|(https://github\.com/boxlite-ai/agent-tooling/issues)||g' | grep -inE 'boxlite|imagemanager|jailer' || true)"
 [[ -z "$leaks" ]] && ok "no domain names leak past the notice line" \
                   || bad "domain names leak past the notice line: $leaks"
 leaks="$(tail -n +2 "$CANON" | grep -nE '\]\(\./|/codex:|src/|`make [a-z]' || true)"
