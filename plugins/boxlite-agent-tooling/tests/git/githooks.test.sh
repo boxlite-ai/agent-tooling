@@ -1607,7 +1607,7 @@ history_epoch=1201-1202-1
 printf '%s\n' "$history_epoch" > "$R/.agents/state/verdict-prompt-epoch.$history_scope"
 history_context="$(jq -nc --arg root "$(cd "$R" && pwd -P)" --arg session "$history_scope" \
   --arg epoch "$history_epoch" --arg branch "$(git -C "$R" branch --show-current)" \
-  '{repo_root:$root,session:$session,epoch:$epoch,branch:$branch,gate:"push"}')"
+  '{repo_root:$root,session:$session,branch:$branch,gate:"push"}')"
 history_attempt="$(jq -nc --argjson deadline "$(( $(date +%s) + 900 ))" \
   '{binding:{head:"fixture"},snapshot:{diff:"reviewed bytes"},deadline:$deadline}' \
   | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" "$history_context" prepare)"

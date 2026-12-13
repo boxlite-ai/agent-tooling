@@ -9,6 +9,8 @@ audit_reflection_gate() { # context-json operation [attempt-id] [bounded JSON pa
   library="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || return 2
   # shellcheck source=audit-request.sh
   source "$library/audit-request.sh" || return 2
+  # shellcheck source=audit-task-file.sh
+  source "$library/audit-task-file.sh" || return 2
   local LC_ALL=C
   [[ -n "$payload" ]] || payload='{}'
   (( ${#context} <= 8192 && ${#payload} <= 1048576 )) || return 2
@@ -18,13 +20,18 @@ audit_reflection_gate() { # context-json operation [attempt-id] [bounded JSON pa
   key="$(printf '%s' "$context" | jq -cS . | verdict_audit_sha256)" || return 2
   directory="$root/.agents/state"
   session="$(jq -r .session <<<"$context")"
-  epoch="$(jq -r .epoch <<<"$context")"
-  if [[ "$operation" == prepare || "$operation" == record || "$operation" == next-action ]] \
+  # A context without an epoch is keyed by its subject and survives prompts (design #756).
+  epoch="$(jq -r '.epoch // empty' <<<"$context")"
+  actual_epoch=0
+  if [[ "$session" =~ ^git-[0-9a-f]{40}([0-9a-f]{24})?$ ]] \
+     && [[ -e "$directory/verdict-prompt-epoch.$session" || -L "$directory/verdict-prompt-epoch.$session" ]]; then
+    actual_epoch="$(verdict_audit_read_single_record "$directory/verdict-prompt-epoch.$session")" \
+      || actual_epoch=""
+  fi
+  if [[ -n "$epoch" ]] \
+     && [[ "$operation" == prepare || "$operation" == record || "$operation" == next-action ]] \
      && [[ "$session" =~ ^git-[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
-    actual_epoch=0
-    if [[ -e "$directory/verdict-prompt-epoch.$session" || -L "$directory/verdict-prompt-epoch.$session" ]]; then
-      actual_epoch="$(verdict_audit_read_single_record "$directory/verdict-prompt-epoch.$session")" || return 2
-    fi
+    [[ -n "$actual_epoch" ]] || return 2
     if [[ "$epoch" != "$actual_epoch" ]]; then
       retained=""
       if [[ "$(jq -r .gate <<< "$context")" == verdict ]]; then
@@ -93,7 +100,8 @@ audit_reflection_gate() { # context-json operation [attempt-id] [bounded JSON pa
     else
       printf '%s\n' "$snapshot" | verdict_audit_write_exclusive_regular "$history_path" || return 2
     fi
-    _audit_reflection_gate_prune "$directory" "$scope_key" "$key" "$epoch" "$history_path" || return 2
+    _audit_reflection_gate_prune "$directory" "$scope_key" "$key" "${epoch:-${actual_epoch:-0}}" "$history_path" \
+      || return 2
     jq -nc --arg path "$path" --arg input "$history_path" --arg id "$id" \
       --argjson deadline "$(jq '.attempts[-1].input.deadline' <<<"$state")" \
       '{state_path:$path,history_path:$input,attempt_id:$id,deadline:$deadline}'
@@ -144,9 +152,17 @@ _audit_reflection_gate_prune() { # directory, session key, context key, epoch, a
     [[ -e "$file" ]] || continue
     identity="$(verdict_audit_path_identity "$file")" || return 2
     snapshot="$(verdict_audit_read_regular_state "$file" "$(audit_reflection_history_limit)" json)" || return 2
-    if [[ "$(jq -r .context.epoch <<<"${snapshot#*$'\n'}")" == "$epoch" ]]; then continue; fi
     context_session="$(jq -r .context.session <<< "${snapshot#*$'\n'}")"
-    context_epoch="$(jq -r .context.epoch <<< "${snapshot#*$'\n'}")"
+    context_epoch="$(jq -r '.context.epoch // empty' <<< "${snapshot#*$'\n'}")"
+    if [[ -z "$context_epoch" ]]; then
+      # A subject-keyed history outlives prompts; retire it only once idle without an open attempt.
+      jq -e --argjson cutoff "$(( $(date +%s) - audit_task_file_max_age_minutes * 60 ))" \
+        --argjson time "${snapshot%%$'\n'*}" \
+        '$time < $cutoff and (.attempts | any(.outcome == null) | not)' \
+        <<< "${snapshot#*$'\n'}" >/dev/null || continue
+    elif [[ "$context_epoch" == "$epoch" ]]; then
+      continue
+    fi
     retained="$(audit_request_context_read "${directory%/.agents/state}" "$context_session" 2>/dev/null)" || retained=""
     if [[ -n "$retained" && "$(jq -r .origin_epoch <<< "$retained")" == "$context_epoch" ]]; then continue; fi
     record="$(jq -nc --arg path "$file" --arg identity "$identity" \

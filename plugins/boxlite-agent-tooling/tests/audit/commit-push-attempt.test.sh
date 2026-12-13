@@ -35,7 +35,7 @@ use_session() {  # session name
   printf '%s\n' 901-902-1 > "$R/.agents/state/verdict-prompt-epoch.$SCOPE"
   CONTEXT="$(jq -nc --arg root "$(cd "$R" && pwd -P)" --arg session "$SCOPE" \
     --arg branch "$(git -C "$R" branch --show-current)" \
-    '{repo_root:$root,session:$session,epoch:"901-902-1",branch:$branch,gate:"commit"}')"
+    '{repo_root:$root,session:$session,branch:$branch,gate:"commit"}')"
   LINK="$R/.agents/state/auditor-control/audit-task.$SCOPE.commit-push-auditor.json"
   rm -f "$R/.agents/state/last-audit.json"
 }

@@ -27,7 +27,8 @@ trap 'rm -rf "$TMP"' EXIT
 source "$REPO_ROOT/tests/lib/assert.sh"
 
 # Every run names its parent session. setup() writes this epoch; audit() starts a fresh
-# epoch per call so each run gets an empty audit history.
+# session scope per call, because history is keyed by session and Git subject (#756),
+# so each run gets an empty audit history.
 AUDITOR_SESSION_SCOPE="git-$(printf '%s' run-commit-push-audit-test | git hash-object --stdin)"
 AUDITOR_PROMPT_EPOCH=1001-1002-0
 TEST_HISTORY_RESULT_HELPER="$REPO_ROOT/tests/audit/fixtures/audit-history-result.sh"
@@ -386,12 +387,16 @@ run_resource_case() {  # repo, mode, configured timeout, outer deadline
 # Run the producer and echo the dossier it left behind ("" when it wrote none).
 audit() {  # $1 = repo, $2 = fake auditor output, [$3 = mode], [$4 = command]
   local repo="$1" out="$2" mode="${3:-agentic}" target_command="${4:-$CMD}" real_mktemp
-  local counter="$repo/.git/test-epoch-counter" run
+  local counter="$repo/.git/test-epoch-counter" run scope=""
   run="$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))"
   printf '%s\n' "$run" > "$counter"
-  printf '1001-1002-%s\n' "$run" \
-    > "$repo/.agents/state/verdict-prompt-epoch.$AUDITOR_SESSION_SCOPE"
+  # An explicitly empty scope stays empty for the fail-closed checks.
+  if [[ -n "$AUDITOR_SESSION_SCOPE" ]]; then
+    scope="git-$(printf 'run-%s' "$run" | git hash-object --stdin)"
+    printf '1001-1002-%s\n' "$run" > "$repo/.agents/state/verdict-prompt-epoch.$scope"
+  fi
   ( cd "$repo" || exit
+    export AUDITOR_SESSION_SCOPE="$scope"
     export AUDITOR_PROMPT_EPOCH="1001-1002-$run"
     if [[ -n "${AUDIT_TEST_TMPDIR:-}" ]]; then
       export TMPDIR="$AUDIT_TEST_TMPDIR"
@@ -585,7 +590,7 @@ open_epoch=1201-1202-12
 printf '%s\n' "$open_epoch" > "$R_OPEN/.agents/state/verdict-prompt-epoch.$open_scope"
 open_context="$(jq -nc --arg root "$(cd "$R_OPEN" && pwd -P)" --arg session "$open_scope" \
   --arg epoch "$open_epoch" --arg branch "$(git -C "$R_OPEN" branch --show-current)" \
-  '{repo_root:$root,session:$session,epoch:$epoch,branch:$branch,gate:"commit"}')"
+  '{repo_root:$root,session:$session,branch:$branch,gate:"commit"}')"
 printf '{"binding":{"head":"preflight"},"snapshot":{"tree":"t","command":"c"},"deadline":4102444800}' \
   | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" "$open_context" prepare >/dev/null
 ( cd "$R_OPEN" && CLAUDE_PROJECT_DIR="$R_OPEN" FAKE_DIR="$R_OPEN" \

@@ -19,6 +19,7 @@ git_audit_decision_current() { # request JSON; caller separately verifies the ho
 
 git_audit_decision_result() { # library, validated history, path; typed result under history lock
   local library="$1" state="$2" history="$3" root scope kind path spec request id instruction
+  local epoch=0 epoch_file
   root="$(jq -r .context.repo_root <<<"$state")"
   scope="$(jq -r .context.session <<<"$state")"
   kind="$(jq -r .context.gate <<<"$state")"
@@ -43,8 +44,13 @@ git_audit_decision_result() { # library, validated history, path; typed result u
     printf '%s\n' '{"action":"continue","reason":""}'; return 0
   fi
   mkdir -p "$root/.agents/state" || return 2
-  spec="$(jq -c --arg head "$(git -C "$root" rev-parse HEAD)" '
-    {binding:{root:.context.repo_root,session:.context.session,epoch:.context.epoch,
+  # History outlives prompts (#756); the human decision stays scoped to the current one.
+  epoch_file="$root/.agents/state/verdict-prompt-epoch.$scope"
+  if [[ -e "$epoch_file" || -L "$epoch_file" ]]; then
+    epoch="$(verdict_audit_read_single_record "$epoch_file")" || return 2
+  fi
+  spec="$(jq -c --arg head "$(git -C "$root" rev-parse HEAD)" --arg epoch "$epoch" '
+    {binding:{root:.context.repo_root,session:.context.session,epoch:$epoch,
       branch:.context.branch,head:$head,
       failure_id:([.attempts[] | select(.outcome.verdict | IN("FAIL","ERROR")) | .id][-1])},
      prefix:(.context.gate+"-audit-decision:"),fallback:"reflect-again"}' <<<"$state")" || return 2

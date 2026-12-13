@@ -447,8 +447,9 @@ case "${1:-}" in
       task_link="$auditor_control_state_dir/audit-task.$scope.$auditor.json"
       if [[ -e "$task_link" || -L "$task_link" ]]; then
         task="$(verdict_audit_read_single_record "$task_link")" || exit 2
-        jq -e --arg scope "$scope" --arg epoch "$epoch" --arg generation "$generation" \
-          '.context.session==$scope and .context.epoch==$epoch and
+        # The task is keyed by its Git subject, so a prompt between deny and start keeps it (#756).
+        jq -e --arg scope "$scope" --arg generation "$generation" \
+          '.context.session==$scope and
             ((.host_agent_id // "") | .=="" or .==$generation)' <<<"$task" >/dev/null || exit 2
         jq -c --arg generation "$generation" '.host_agent_id=$generation' <<<"$task" \
           | auditor_control_write_json_atomic "$task_link" || exit 2

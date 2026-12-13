@@ -141,7 +141,7 @@ handoff_load_attempted=0
 handoff_doc_branch="" handoff_doc_head="" handoff_doc_kind="" handoff_doc_diff_hash="" handoff_doc_command_hash=""
 handoff_doc_owner_pid="" handoff_doc_owner_token=""
 handoff_doc_override_scope="" handoff_doc_override_epoch="" handoff_doc_override_nonce=""
-handoff_doc_lifecycle_scope="" handoff_doc_lifecycle_epoch=""
+handoff_doc_lifecycle_scope=""
 
 cleanup_handoff_selection() {
   if [[ -n "$handoff_selection" && -n "$handoff_selected_identity" ]]; then
@@ -252,7 +252,8 @@ load_handoff_document() {
     IFS= read -r handoff_doc_owner_pid; IFS= read -r handoff_doc_owner_token
     IFS= read -r handoff_doc_override_scope; IFS= read -r handoff_doc_override_epoch
     IFS= read -r handoff_doc_override_nonce
-    IFS= read -r handoff_doc_lifecycle_scope; IFS= read -r handoff_doc_lifecycle_epoch
+    # The lifecycle epoch is read past: the handoff binds its Git subject (#756).
+    IFS= read -r handoff_doc_lifecycle_scope; IFS= read -r _
   } < <(printf '%s' "$handoff_document" | jq -r '
     .branch, .head, .command_kind, .diff_hash, .command_hash,
     .owner.pid, .owner.start_token,
@@ -296,10 +297,10 @@ load_handoff_lifecycle() {
   local current_epoch
   load_handoff_owner || return 1
   [[ -n "$handoff_doc_lifecycle_scope" ]] && handoff_binds_current || return 1
+  # The handoff binds the Git subject, so a later prompt keeps its audit context (#756).
   current_epoch="$(read_override_epoch "$handoff_doc_lifecycle_scope" 2>/dev/null)" || return 1
-  [[ "$current_epoch" == "$handoff_doc_lifecycle_epoch" ]] || return 1
   hook_session_scope="$handoff_doc_lifecycle_scope"
-  hook_prompt_epoch="$handoff_doc_lifecycle_epoch"
+  hook_prompt_epoch="$current_epoch"
 }
 
 if [[ -n "${GITHOOK_DELEGATED:-}" ]]; then
@@ -492,11 +493,11 @@ task_input_json="$(jq -nc \
 reflection_context=""
 # This route can launch the referee, so a stalled loop reaches it before the human question.
 export AUDIT_REFEREE_ROUTE=1
+# History is keyed by its subject, not the prompt epoch, so prompts never orphan it (#756).
 if [[ -n "$hook_session_scope" && -n "$hook_prompt_epoch" ]]; then
   reflection_context="$(jq -nc --arg root "$(cd "$repo_root" && pwd -P)" \
-    --arg session "$hook_session_scope" --arg epoch "$hook_prompt_epoch" \
-    --arg branch "${branch:-HEAD}" --arg kind "$kind" \
-    '{repo_root:$root,session:$session,epoch:$epoch,branch:$branch,gate:$kind}')"
+    --arg session "$hook_session_scope" --arg branch "${branch:-HEAD}" --arg kind "$kind" \
+    '{repo_root:$root,session:$session,branch:$branch,gate:$kind}')"
   task_input_json="$(jq -c --arg context "$reflection_context" \
     --arg cli "$tooling_root/scripts/audit-reflection-gate.sh" \
     '. + {history_context:$context,history_cli:$cli}' <<<"$task_input_json")"

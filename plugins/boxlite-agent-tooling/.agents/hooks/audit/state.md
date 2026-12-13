@@ -96,7 +96,9 @@ History-gate recovery actions, forced continuation, and the durable findings led
 
 ### History acceptance
 
-Context: `repo_root`, `session`, `epoch`, `branch`, `gate`; limits: eight failures, sixteen attempts, 10 MiB, plus 512 KiB reserved preparation capacity.
+Context: `repo_root`, `session`, `branch`, `gate`, plus `epoch` for `verdict` only; limits: eight failures, sixteen attempts, 10 MiB, plus 512 KiB reserved preparation capacity.
+
+A verdict cycle belongs to one prompt. A commit/push cycle belongs to its Git subject, so prompts never orphan or split it ([design #756](https://github.com/boxlite-ai/agent-tooling/issues/756)). Each commit/push attempt still binds branch, HEAD, command kind, diff hash, command hash and tree; a changed binding cancels the open attempt.
 
 - `.agents/lib/git-audit-decision.sh` pauses a non-converging commit/push loop from its third FAIL/ERROR round; five-minute **Reflect again** / **Stop** binds context/latest failure, defaulting to reflection.
 - Preserve choices across canceled preparation/native-headless handoff; each further non-converging failure asks again; PASS closes the cycle.
@@ -108,6 +110,7 @@ Context: `repo_root`, `session`, `epoch`, `branch`, `gate`; limits: eight failur
 ### History retention
 
 - Keep four closed cycles/context, four retired contexts/session, latest immutable input/context; identity-checked cleanup preserves current-epoch evidence.
+- A commit/push history becomes retirable only after 5 idle hours with no open attempt, the audit-task file window.
 - Snapshots contain bounded transcripts, sanitized headless diffs, or immutable native Git trees; auditors read relevant chunks.
 - IDs are `F1`–`F9999`; only new findings use `NEW`; dispositions/conflicts name registry IDs.
 - Partition snapshot keys exactly once into `reviewed`/`unread`; reject missing/invented/duplicated keys, and unread PASS before qualified deadline.

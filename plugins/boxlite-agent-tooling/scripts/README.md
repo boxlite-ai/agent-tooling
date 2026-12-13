@@ -161,8 +161,8 @@ Before delivery, run the validator with the task's immutable history input and c
 `check` revalidates the registered design; `show [repo-root]` also prints it without changing directory. Owned design workers receive the same authenticated snapshot through the supervisor, without a browser login. Registration steps: [Contributing](../CONTRIBUTING.md#pull-request-descriptions).
 
 Native auditors use the [audit-history procedure](../.agents/prompts/audit/git-audit-history.md).
-History CLI context is JSON containing `repo_root`, `session`, `epoch`, `branch`,
-and `gate`; use the prescribed operations instead of editing state files.
+History CLI context holds `repo_root`, `session`, `branch`, `gate`, and `epoch` for verdict
+only; use the prescribed operations, never edit state files.
 See [state contracts](../.agents/hooks/audit/state.md#state-files) and the
 [author-review workflow](../../../.github/workflows/author-review.yml).
 

@@ -264,8 +264,8 @@ start_auditor_control() {
   current_epoch="$(verdict_audit_read_single_record \
     "$project_dir/.agents/state/verdict-prompt-epoch.$AUDITOR_SESSION_SCOPE" 2>/dev/null)" \
     || write_fail "Internal: auditor lifecycle prompt epoch is unavailable"
-  [[ "$current_epoch" == "$AUDITOR_PROMPT_EPOCH" ]] \
-    || write_fail "Internal: auditor lifecycle prompt epoch is stale"
+  # The audit is keyed by its Git subject (#756); lifecycle records follow the current prompt.
+  AUDITOR_PROMPT_EPOCH="$current_epoch"
   auditor_generation="$command_hash"
   if ! CLAUDE_PROJECT_DIR="$project_dir" bash "$auditor_control" external-start \
       commit-push-auditor "$auditor_generation" "$AUDITOR_SESSION_SCOPE" \
@@ -1129,9 +1129,8 @@ prepare_audit_history() {  # sanitized evidence file; needs investigation_deadli
   # shellcheck source=../../lib/audit-reflection-gate.sh
   source "$tooling_root/.agents/lib/audit-reflection-gate.sh" || exit 2
   reflection_context="$(jq -nc --arg root "$(cd "$repo_root" && pwd -P)" \
-    --arg session "$AUDITOR_SESSION_SCOPE" --arg epoch "$AUDITOR_PROMPT_EPOCH" \
-    --arg branch "${branch:-HEAD}" --arg kind "$kind" \
-    '{repo_root:$root,session:$session,epoch:$epoch,branch:$branch,gate:$kind}')"
+    --arg session "$AUDITOR_SESSION_SCOPE" --arg branch "${branch:-HEAD}" --arg kind "$kind" \
+    '{repo_root:$root,session:$session,branch:$branch,gate:$kind}')"
   local history_input history_request worker recovery_action recovery_step
   if ! history_request="$(audit_reflection_gate "$reflection_context" next-action 2>&1)"; then
     printf 'Next action: wait\nOwner: parent agent\nReason: history cannot be validated: %s\nNext step: restore access or verified history evidence; preserve counters.\nResume when: the same history validates.\n' "$history_request" >&2

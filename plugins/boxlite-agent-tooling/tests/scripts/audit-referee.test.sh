@@ -20,7 +20,8 @@ select_loop() {  # gate, name
   state="$scratch/$2.json"
   context="$(jq -nc --arg root "$PWD" --arg gate "$1" \
     --arg session "git-$(printf '%s' "$2" | git hash-object --stdin)" \
-    '{repo_root:$root,session:$session,epoch:"0",branch:"feature",gate:$gate}')"
+    '{repo_root:$root,session:$session,branch:"feature",gate:$gate}
+      + if $gate == "verdict" then {epoch:"0"} else {} end')"
 }
 prepare() {
   audit_test_submit_due "$cli" "$state"

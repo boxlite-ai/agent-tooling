@@ -5,10 +5,11 @@ def keys_are($expected_keys): type == "object" and keys == ($expected_keys | sor
 def text: type == "string" and length > 0 and utf8bytelength <= 4096
   and (explode | all(. >= 32 and . != 127));
 def identifier: text and test("^[A-Za-z0-9_-]{1,128}$");
+# A verdict cycle belongs to one prompt; commit and push cycles to their Git subject (#756).
 def context_ok:
-  keys_are(["repo_root","session","epoch","branch","gate"])
-  and (.repo_root | text and startswith("/")) and (.session | identifier)
-  and (.epoch | identifier) and (.branch | text) and (.gate | IN("verdict","commit","push"));
+  (if .gate == "verdict" then keys_are(["repo_root","session","epoch","branch","gate"]) and (.epoch | identifier)
+   else keys_are(["repo_root","session","branch","gate"]) and (.gate | IN("commit","push")) end)
+  and (.repo_root | text and startswith("/")) and (.session | identifier) and (.branch | text);
 def input_ok:
   keys_are(["id","binding","snapshot","deadline"]) and (.id | identifier) and (.deadline | ar_timestamp)
   and (.binding | type == "object" and length > 0 and (tojson | utf8bytelength <= 4096))
