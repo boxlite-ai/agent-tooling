@@ -193,6 +193,11 @@ check_failed_start() {
   grep -q "$pattern" "$TMP/gate-err" \
     && ok "$desc reaches the prompt gate" \
     || bad "$desc reaches the prompt gate (stderr=$(cat "$TMP/gate-err"))"
+  # The consumer loader blocks before the runtime exists, so only runtime gates name the retry.
+  [[ "$desc" == "tooling installation failure" ]] && return
+  grep -q 'run /clear or start a new Claude Code session to retry' "$TMP/gate-err" \
+    && ok "$desc names the retry at the prompt gate" \
+    || bad "$desc names the retry at the prompt gate (stderr=$(cat "$TMP/gate-err"))"
 }
 
 echo
@@ -236,6 +241,9 @@ check_eq "a session with no successful bootstrap is blocked" "$?" 2
 grep -q 'did not complete' "$TMP/gate-err" \
   && ok "missing session stamp has actionable stderr" \
   || bad "missing session stamp has actionable stderr (stderr=$(cat "$TMP/gate-err"))"
+grep -q 'run /clear or start a new Claude Code session to retry' "$TMP/gate-err" \
+  && ok "missing session stamp names the retry" \
+  || bad "missing session stamp names the retry (stderr=$(cat "$TMP/gate-err"))"
 mv "$CONSUMER/.agent-tooling/claude-plugin-bootstrap.sh" \
   "$CONSUMER/.agent-tooling/claude-plugin-bootstrap.sh.saved"
 run_gate > "$TMP/gate-out" 2> "$TMP/gate-err"

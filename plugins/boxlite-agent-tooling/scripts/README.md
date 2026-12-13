@@ -62,9 +62,10 @@ Lifecycle-triggered installs defer instruction edits.
 - Failed network attempts back off too; invalid profiles fail.
 - A busy refresh skips without breaking its lock.
 
-Network commands have 30-second limits within a 30-second refresh or 120-second host phase.
+Network commands share their phase deadline: 30 seconds for refresh, 120 seconds for host reconciliation.
 
-- `AGENT_TOOLING_COMMAND_TIMEOUT_SECONDS` can shorten each command's limit to 1–30 seconds.
+- Each command may use the time left in its phase, so a slow marketplace refresh can finish.
+- `AGENT_TOOLING_COMMAND_TIMEOUT_SECONDS` caps each command at 1–30 seconds; other values fail closed.
 - The consumer loader's first-install fetch relies on its caller's deadline.
 - Native CLI failures are visible; an updated repository and a host installation are separate transactions.
 
@@ -110,7 +111,7 @@ Consumer templates select the host implementation by recorded SHA. Without a cac
 | --- | --- |
 | Released templates | Load the adopted runtime; automatic runs never overwrite tracked files. |
 | `.agents/lib/plugin-bootstrap.sh` | Shared release/adopted-runtime lookup; initialize failure state, refresh, then transfer original input to adopted implementation. |
-| Host reconciliation | Reconcile a host plugin version that differs from the adopted one; with refresh off or a hold, a mismatch fails and names the repair; Claude `--check` reads session state only. |
+| Host reconciliation | Reconcile a host plugin version that differs from the adopted one; with refresh off or a hold, a mismatch fails and names the repair; Claude `--check` reads session state only and names `/clear` or a new session as the retry. |
 | `scripts/refresh-installation.sh --if-due` | Shared locked polling stamp includes failures; a failed adoption keeps the recorded revision only while profile and installation validate. |
 | `.agents/lib/tooling-command.sh` | Process-group TERM/KILL/reap; 30-second poll/adoption, 120-second host reconciliation including repair. |
 

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Source-only bounded command runner; requires Perl and date. Never reads stdin.
+# A command may use the time left before its phase deadline. A set
+# AGENT_TOOLING_COMMAND_TIMEOUT_SECONDS caps each command at 1-30 seconds.
 tooling_command() { # absolute deadline, executable, arguments...
-  local deadline="$1" remaining limit="${AGENT_TOOLING_COMMAND_TIMEOUT_SECONDS:-30}"
+  local deadline="$1" remaining limit="${AGENT_TOOLING_COMMAND_TIMEOUT_SECONDS:-}"
   shift
-  if [[ ! "$deadline" =~ ^[0-9]{1,12}$ || ! "$limit" =~ ^[1-9][0-9]?$ ]] || (( limit > 30 )); then
+  if [[ ! "$deadline" =~ ^[0-9]{1,12}$ ]] ||
+     [[ -n "$limit" && ( ! "$limit" =~ ^[1-9][0-9]?$ || "$limit" -gt 30 ) ]]; then
     printf 'agent-tooling: invalid command deadline or timeout (1-30 seconds required)\n' >&2
     return 2
   fi
   remaining=$((deadline - $(date +%s)))
   (( remaining > 0 )) || { printf 'agent-tooling: update deadline exceeded\n' >&2; return 124; }
-  (( remaining < limit )) || remaining="$limit"
+  [[ -z "$limit" ]] || (( remaining < limit )) || remaining="$limit"
   perl -MPOSIX=:sys_wait_h -e '
     my $seconds = shift;
     my $child = fork(); defined($child) or exit 125;
