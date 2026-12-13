@@ -1392,6 +1392,14 @@ check_eq "agent + audit of the real command → commit allowed" \
 check_eq "real-command audit and handoff consumed" "$consumed" "yes"
 rm -rf "$R"
 
+R="$(setup)"; stage_change "$R"
+pretooluse_gate "$R" "git commit -m 'test: stale'"
+wrapped_command="FILES='a b' $REAL_CMD"
+pretooluse_gate "$R" "$wrapped_command"
+check_eq "quoted assignment replaces stale text in the delegated audit task" \
+  "$(deny_target_command "$(delegated_gate "$R")")" "$wrapped_command"
+rm -rf "$R"
+
 # Closed over open: a handoff whose text does not hash to command_hash is ignored.
 R="$(setup)"; stage_change "$R"
 pretooluse_gate "$R" "$REAL_CMD"

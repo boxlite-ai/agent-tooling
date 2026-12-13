@@ -59,6 +59,7 @@ stage_lib() {  # $1 = fake repo root
   cp "$REPO_ROOT/.claude/agents/commit-push-auditor.md" "$1/.claude/agents/"
   cp "$REPO_ROOT/.agents/lib/reply-summary.sh" "$REPO_ROOT/.agents/lib/reply-summary.pl" "$1/.agents/lib/"
   cp "$REPO_ROOT/.agents/lib/subagent.sh" \
+     "$REPO_ROOT/.agents/lib/shell-scan.sh" \
      "$REPO_ROOT/.agents/lib/verdict-audit-state.sh" \
      "$REPO_ROOT/.agents/lib/auditor-override-state.sh" \
      "$REPO_ROOT/.agents/lib/auditor-control-state.sh" \
@@ -195,6 +196,18 @@ run "echo with literal mention"         "echo \"$GC\""                "passthrou
 run "grep with literal mention"         "grep \"$GC\" file"           "passthrough"
 run "git status (different verb)"       "git status"                  "passthrough"
 run "git log (different verb)"          "git log --oneline -5"        "passthrough"
+run "wrapped non-Git utility"           "env X=x printf '%s' git commit" "passthrough"
+run "quoted wrapper example"            "echo 'env X=x git push'"     "passthrough"
+run "Git text in assignment data"       "env X='git commit' git status" "passthrough"
+run "separator inside env data"         'env EXAMPLE="x; git commit -m example" printf test' "passthrough"
+run "separator inside printed example"  'echo "example; git push origin"' "passthrough"
+run "quoted redirection in verb"        'env X=y git "push>file"'   "passthrough"
+run "quoted verb with attached redirect" 'env X=y git "push>file">/dev/null' "passthrough"
+run "quoted verb with spaced redirect"   'env X=y git "push>file" >/dev/null' "passthrough"
+run "printed heredoc has inert body"     $'cat <<\'END\'\nenv FOO=bar git commit -m x\nEND' "passthrough"
+run "clustered unset consumes operand"  "env -iu git commit"         "passthrough"
+run "wrapped longer verb"               "env X=y git pushy"           "passthrough"
+run "unset operand is not a program"    "env -u git commit"           "passthrough"
 
 echo
 echo "## Matcher: should gate (real git commit/push invocation)"
@@ -204,6 +217,31 @@ run "chained with &&"                   "cd x && $GC -m wip"          "deny"
 run "chained with ||"                   "true || $GC -m foo"          "deny"
 run "chained with ;"                    "echo done; $GC"              "deny"
 run "env var prefix"                    "FOO=bar $GC -m x"            "deny"
+run "empty assignment"                  "FOO= $GC -m x"              "deny"
+run "quoted file list"                  "FILES='a b' $GC -m x"        "deny"
+run "escaped space"                     "FILES=a\\ b $GC -m x"        "deny"
+run "assignment before env"             "A=1 /usr/bin/env -- B='c d' $GP origin" "deny"
+run "wrapped chain and continuation"    $'true && env A=1 \\\n'"$GC -m x" "deny"
+run "wrapped push after unset"          "env -u TMPDIR $GP origin"    "deny"
+run "wrapped clean environment"         'env -i PATH="$PATH" git commit -m x' "deny"
+run "clustered unset"                   "env -iu TMPDIR $GC -m x"     "deny"
+run "attached unset operand"            "env -iuTMPDIR $GP origin"    "deny"
+run "env assignment with dot"           "env release.version=1 $GC -m x" "deny"
+run "env search path operand"           'env -P "$PATH" git commit -m x' "deny"
+run "append shell assignment"           'FILES+=" a b" git push' "deny"
+run "shell heredoc runs wrapped Git"    $'bash <<\'END\'\nenv FOO=bar git commit -m x\nEND' "deny"
+run "parameter expansion with spaces"   'FILES=${FILES:-a b} git commit -m example' "deny"
+run "nested substitution and pattern"   'env EXAMPLE="$(printf "%s" ${name#git})" git commit -m example' "deny"
+run "attached output redirect"          'env FILES="a b" git commit>/dev/null -m example' "deny"
+run "redirect before utility"           'env A=b 2>errors git push' "deny"
+run "redirect before verb"              'env A=b git > output commit' "deny"
+run "redirect after literal push"       'env X=y git push>/dev/null' "deny"
+run "input process substitution"        'FILES=<(printf a) git commit -m example' "deny"
+run "output process substitution"       'env F=>(cat) git push' "deny"
+run "quoted heredoc operator is data"   $'printf "%s" "<<EOF"\ngit commit -m example' "deny"
+run "escaped heredoc operator is data"  $'printf "%s" \\<\\<EOF\nenv X=y git push' "deny"
+run "wrapped substitution stays inert"  "env X=\"\$(touch '$TMP/evaluated')\" $GC -m x" "deny"
+check_raw "scanner never runs prefix substitutions" "$(test ! -e "$TMP/evaluated" && echo safe)" safe
 run "command substitution"              "out=\$($GC -m foo)"          "deny"
 run "push after &&"                     "cat x && $GP origin main"    "deny"
 # Newline-before-verb: multi-line Bash where the verb starts line 2. Before the

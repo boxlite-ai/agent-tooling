@@ -44,8 +44,29 @@ PS
       export PATH="$repo/.agents/state/bin:$PATH" ;;
   esac
   command="git commit -m 'test: change'"
-  [[ "$scenario" != push ]] || command='git push origin HEAD:main'
-  printf '%s' "$command" | jq -Rs '{tool_input:{command:.}}' > .agents/state/payload
+  case "$scenario" in
+    push) command='git push origin HEAD:main' ;;
+    env-commit|env-audited) command="env FILES='a b' EMPTY= $command" ;;
+    env-unset) export AGENT_GATED=1; command="env -u AGENT_GATED $command" ;;
+    env-options) export AGENT_GATED=1; command="env -iu TMPDIR PATH=\"\$PATH\" AGENT_TOOLING_REFRESH=0 AGENT_TOOLING_SYNC_ACTIVE=1 CODEX_BIN=/nonexistent-issue-299-codex release.version=1 $command" ;;
+    env-substitution) command='FILES=${FILES:-a b} env EXAMPLE="$(printf "%s" ${name#git})" git commit>/dev/null -m example' ;;
+    env-process) command="FILES=<(printf a) $command" ;;
+    env-multiline) command=$'printf "%s" "<<EOF"\n'"$command" ;;
+    env-heredoc)
+      export AGENT_GATED=1
+      command_text="$command"
+      command='env -i PATH="$PATH" AGENT_TOOLING_REFRESH=0 AGENT_TOOLING_SYNC_ACTIVE=1 CODEX_BIN=/nonexistent-issue-299-codex bash'
+      command+=" <<'END'"$'\n'"$command_text"$'\nEND' ;;
+    inert) command='env EXAMPLE="x; git commit -m example" printf test' ;;
+    env-push) command='env PATH="$PATH" git push origin HEAD:main' ;;
+  esac
+  if [[ "$scenario" == env-push ]]; then
+    scope="git-$(printf '%s' origin-test | git hash-object --stdin)"
+    printf '1201-1202-12\n' > ".agents/state/verdict-prompt-epoch.$scope"
+    jq -nc --arg cmd "$command" '{session_id:"origin-test",tool_input:{cmd:$cmd}}' > .agents/state/payload
+  else
+    printf '%s' "$command" | jq -Rs '{tool_input:{command:.}}' > .agents/state/payload
+  fi
   "$launcher" -c "$hook_command" < .agents/state/payload > .agents/state/pretool.out 2> .agents/state/pretool.err
   pretool_rc=$?
   case "$scenario" in
@@ -59,6 +80,25 @@ PS
       (( fail == 0 )); exit $? ;;
   esac
   check "$manifest/$launcher/$scenario delegates" test "$pretool_rc:$(cat .agents/state/pretool.out)" = '0:'
+  if [[ "$scenario" == inert ]]; then
+    check 'inert env data leaves no handoff' test ! -e .agents/state/last-audit-handoff.json
+    check 'inert env data leaves a human commit alone' git commit -qm 'test: human change'
+    (( fail == 0 )); exit $?
+  fi
+  if [[ "$scenario" == env-* ]]; then
+    handoff=.agents/state/last-audit-handoff.json
+    check "$scenario records original command and live owner" jq -e \
+      --arg hash "$(printf '%s' "$command" | hash)" --argjson pid "$$" \
+      '.command_hash == $hash and .owner.pid == $pid' "$handoff"
+    if [[ "$scenario" == env-push ]]; then
+      check 'wrapped push binds session without saving text' jq -e --arg scope "$scope" \
+        '.command_kind == "push" and .command == null and .lifecycle.session_scope == $scope
+          and .lifecycle.prompt_epoch == "1201-1202-12"' "$handoff"
+    else
+      check "$scenario binds the complete commit text" jq -e --arg cmd "$command" \
+        '.command_kind == "commit" and .command == $cmd' "$handoff"
+    fi
+  fi
 
   if [[ "$scenario" == hold || "$scenario" == hold-commit ]]; then
     touch .agents/state/ready ".agents/state/ready.$$"
@@ -73,7 +113,7 @@ PS
     exit "$fail"
   fi
 
-  if [[ "$scenario" == audited || "$scenario" == subject || "$scenario" == index ]]; then
+  if [[ "$scenario" == *audited || "$scenario" == subject || "$scenario" == index ]]; then
     jq -nc --arg branch "$(git branch --show-current)" --arg head "$(git rev-parse HEAD)" \
       --arg diff "$(git diff --cached --no-ext-diff | hash)" \
       --arg command "$(printf '%s' "$command" | hash)" \
@@ -101,20 +141,28 @@ PS
 
   before="$(git rev-parse HEAD)"
   case "$scenario" in
+    env-*) bash -c "$command" > .agents/state/git.out 2>&1; rc=$? ;;
     push) git push origin HEAD:main > .agents/state/git.out 2>&1; rc=$? ;;
     subject) git commit -qm 'test: changed subject' > .agents/state/git.out 2>&1; rc=$? ;;
     *) git commit -qm 'test: change' > .agents/state/git.out 2>&1; rc=$? ;;
   esac
   case "$scenario" in
-    audited|stale)
+    audited|env-audited|stale)
       check "$manifest/$launcher/$scenario commit succeeds" test "$rc" = 0
-      if [[ "$scenario" == audited ]]; then
+      if [[ "$scenario" == *audited ]]; then
         check 'commit-msg consumes the matching audit' test ! -e .agents/state/last-audit.json
+        if [[ "$scenario" == env-audited ]]; then
+          check 'wrapped commit consumes its handoff' test ! -e .agents/state/last-audit-handoff.json
+          check 'receipt names the actual parent, tree and subject' jq -e --arg parent "$before" \
+            --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg subject "$(git log -1 --format=%s | tr -d '\n' | hash)" \
+            '.parent == $parent and .tree == $tree and .subject_hash == $subject' .agents/state/commit-audit-receipt.json
+        fi
         printf 'git push origin HEAD:main' | jq -Rs '{tool_input:{command:.}}' > .agents/state/payload
         "$launcher" -c "$hook_command" < .agents/state/payload > .agents/state/pretool.out
         git push origin HEAD:main > .agents/state/git.out 2>&1; rc=$?
         check 'markerless push consumes the audited commit receipt' test "$rc" = 0
         check 'receipt was checked by pre-push' grep -q 'already passed its own audit' .agents/state/git.out
+        check 'push spends the receipt' test ! -e .agents/state/commit-audit-receipt.json
       fi ;;
     *)
       check "$manifest/$launcher/$scenario Git rejects" test "$rc" != 0
@@ -125,6 +173,7 @@ PS
         *) reason='No CLAUDE.md audit found' ;;
       esac
       check "$manifest/$launcher/$scenario reaches audit boundary" grep -q "$reason" .agents/state/git.out
+      check "$manifest/$launcher/$scenario issues no receipt" test ! -e .agents/state/commit-audit-receipt.json
       check "$manifest/$launcher/$scenario preserves HEAD" test "$(git rev-parse HEAD)" = "$before" ;;
   esac
   printf 'RESULT: %s passed, %s failed\n' "$pass" "$fail"
@@ -173,7 +222,7 @@ setup() {
 run_case() {
   local manifest="$1" launcher="$2" scenario="$3"
   setup || exit 2
-  if [[ "$scenario" == push ]]; then git -C "$repo" commit -qm 'test: human change' || exit 2; fi
+  if [[ "$scenario" == *push ]]; then git -C "$repo" commit -qm 'test: human change' || exit 2; fi
   if [[ "$scenario" == worktree ]]; then
     git -C "$repo" worktree add -q -b sibling "$repo-sibling" || exit 2
     git -C "$repo-sibling" config --worktree core.hooksPath "$plugin/.githooks"
@@ -187,7 +236,17 @@ for manifest in hooks.json codex-hooks.json generic-hooks.json; do
   run_case "$manifest" /bin/bash commit
   run_case "$manifest" /bin/bash push
   run_case "$manifest" /bin/bash audited
+  run_case "$manifest" /bin/bash env-commit
+  run_case "$manifest" /bin/bash env-audited
 done
+run_case codex-hooks.json /bin/bash env-push
+run_case hooks.json /bin/bash env-unset
+run_case codex-hooks.json /bin/bash env-options
+run_case codex-hooks.json /bin/bash env-substitution
+run_case codex-hooks.json /bin/bash env-process
+run_case codex-hooks.json /bin/bash env-multiline
+run_case codex-hooks.json /bin/bash env-heredoc
+run_case codex-hooks.json /bin/bash inert
 for launcher in /bin/zsh /bin/sh; do
   [[ -x "$launcher" ]] || continue
   run_case generic-hooks.json "$launcher" commit

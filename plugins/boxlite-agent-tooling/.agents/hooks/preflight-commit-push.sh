@@ -16,7 +16,7 @@
 # ------------
 # * Matcher scope: host PreToolUse matchers filter on the tool name only, so this
 #   hook runs for every Bash call and exits 0 at once unless the command is a
-#   `git commit` / `git push` (one jq parse plus one regex).
+#   candidate for `git commit` / `git push`.
 #
 # * One-shot consumption: a PASS is unlinked on the allow path, so every later
 #   commit or push re-audits, even at the same HEAD. Re-staged content can never
@@ -32,34 +32,117 @@ infrastructure_failure() { # prerequisite, recovery; retain the existing fatal e
 
 command -v jq >/dev/null 2>&1 || infrastructure_failure 'Required command jq is unavailable' 'Restore jq on the host hook PATH and verify jq --version.'
 payload="$(cat)" || infrastructure_failure 'Cannot read the host hook payload' 'Restore readable stdin and resubmit the same host tool call.'
-command="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')" \
+command="$(printf '%s' "$payload" | jq -r '.tool_input.command // .tool_input.cmd // ""')" \
   || infrastructure_failure 'The host hook payload is not valid JSON' 'Resubmit the original tool call through the supported host JSON adapter.'
 
-# Match when the command actually IS a `git commit` / `git push` invocation —
-# at the start of the command OR at the start of any chain segment (after &&,
-# ||, ;, |, &, $(, (, `, or a NEWLINE). This catches the chained-command case
-# (`cat foo && git commit ...`) AND the multi-line case (`cd foo\ngit commit ...`)
-# that an anchor-only matcher misses, while still rejecting literal mentions of
-# "git commit" inside string arguments (e.g. `echo "git commit"`), which don't sit
-# at the start of a chain segment.
-#
-# Newline handling: a verb at the start of a physical line runs as a real top-level
-# command, exactly like `;`/`&&`. Normalizing newlines to `;` makes the existing
-# separator logic catch it. Without this the verb on its own line slips past the
-# matcher unaudited (fails OPEN — a silent bypass). Cost: a `git commit`/`git push`
-# token on its own line inside a heredoc/message body may falsely match (fails
-# CLOSED — a spurious re-audit, never a bypass). Closed-over-open is the right trade.
-normalized="${command//$'\n'/;}"
-work="${normalized#"${normalized%%[![:space:]]*}"}"
-if [[ "$work" =~ (^|[[:space:]]*(\&\&|\|\||;|\||\&|\$\(|\(|\`)[[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*git[[:space:]]+(commit|push)([[:space:]]|$) ]]; then
-  case "${BASH_REMATCH[4]}" in
-    commit) kind="commit" ;;
-    push)   kind="push"   ;;
-    *)      exit 0 ;;
-  esac
+[[ "$command" == *git* && ( "$command" == *commit* || "$command" == *push* ) ]] || exit 0
+tooling_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+lib_dir="$tooling_root/.agents/lib"
+
+# Exit 2 blocks the tool call. A hook that merely crashes can be stepped over.
+library_failure() { # library path
+  infrastructure_failure "$1 could not load" 'Restore this library from the installed plugin version, reload the host, and run its Bash syntax check.'
+}
+
+# Gather argv without redirections. Only scanner-marked operators count,
+# so a quoted '>' in an argument cannot turn that argument into a Git verb.
+git_command_words() {
+  local i word offset operator
+  for ((i = 0; i < ${#shell_words[@]}; i++)); do
+    word="${shell_words[i]}"
+    if (( shell_word_redirections[i] )); then
+      offset="${shell_word_redirect_offsets[i]}"
+      operator="${word:offset}"
+      word="${word:0:offset}"
+      case "$operator" in
+        '<'|'>'|'>>'|'<<'|'<<-'|'<<<'|'<>'|'>|'|'<&'|'>&'|'&>'|'&>>') i=$((i + 1)) ;;
+      esac
+      [[ -n "$word" && ! "$word" =~ ^[0-9]+$ ]] || continue
+    fi
+    argv+=("$word")
+  done
+}
+
+# A prefix can remove the host's last marker between this hook and Git.
+# Treat unset and ignore-environment options as requiring live ownership.
+inspect_git_words() {
+  local -a argv=()
+  local index=0 count token marker_change="" in_env=0
+  # An executable heredoc inherits the launching shell's environment.
+  # Its outer prefix is outside this recursively scanned command.
+  if (( recursive_scan_depth > 0 )); then marker_change=:origin; fi
+  git_command_words
+  count="${#argv[@]}"
+  while (( index < count )); do
+    token="${argv[index]}"
+    if [[ "$token" =~ ^[A-Za-z_][A-Za-z0-9_]*\+?= ]] \
+        || { (( in_env )) && [[ "$token" == *=* ]]; }; then
+      case "${token%%[+=]*}" in
+        CLAUDECODE|CODEX_SANDBOX|AGENT_GATED) marker_change=:origin ;;
+      esac
+      index=$((index + 1))
+      continue
+    fi
+    case "${token##*/}" in
+      env)
+        in_env=1
+        index=$((index + 1))
+        while (( index < count )); do
+          token="${argv[index]}"
+          case "$token" in
+            --) index=$((index + 1)); break ;;
+            -|--ignore-environment|--unset=*) marker_change=:origin ;;
+            --unset) marker_change=:origin; index=$((index + 1)) ;;
+            --debug) ;;
+            -*)
+              # Short options cluster. Both -u and BSD -P take the rest
+              # of their word or consume the following operand.
+              [[ "$token" =~ ^-([iv]*)([uP].*)?$ ]] || break
+              if [[ "${BASH_REMATCH[1]}" == *i* || "${BASH_REMATCH[2]:-}" == u* ]]; then
+                marker_change=:origin
+              fi
+              if [[ "${BASH_REMATCH[2]:-}" == [uP] ]]; then index=$((index + 1)); fi ;;
+            *) break ;;
+          esac
+          index=$((index + 1))
+        done ;;
+      git)
+        (( index + 1 < count )) || return 0
+        case "${argv[index+1]}" in
+          commit|push) printf '%s%s' "${argv[index+1]}" "$marker_change"; exit 0 ;;
+        esac
+        return 0 ;;
+      sh|bash|dash|zsh|ksh)
+        [[ -z "$pending_heredoc_delimiter" ]] || pending_heredoc_executes_body=1
+        return 0 ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
+# The scanner runs in a command substitution. The first match ends only that
+# scan, leaving the original command intact for hashing and the handoff.
+finish_simple_command() {
+  shell_scan_finish_word
+  inspect_git_words
+  shell_words=(); shell_word_quotes=(); shell_word_dynamics=()
+  shell_word_unquoted_dynamics=(); shell_word_unquoted_globs=()
+  shell_word_redirections=(); shell_word_escapes=()
+}
+
+match=""
+if [[ "$command" =~ ^[[:space:]]*git[[:space:]]+(commit|push)([[:space:]]|$) ]]; then
+  match="${BASH_REMATCH[1]}"
 else
-  exit 0
+  [[ -r "$lib_dir/shell-scan.sh" ]] || library_failure "$lib_dir/shell-scan.sh"
+  # shellcheck source=../lib/shell-scan.sh
+  source "$lib_dir/shell-scan.sh" || library_failure "$lib_dir/shell-scan.sh"
+  recursive_scan_depth=0
+  match="$(shell_scan_fragment "$command")" \
+    || infrastructure_failure 'Cannot inspect the Git command.' 'Check shell-scan.sh and retry the same operation.'
 fi
+[[ -n "$match" ]] || exit 0
+kind="${match%:origin}"
 
 for required in git perl; do
   command -v "$required" >/dev/null 2>&1 \
@@ -68,17 +151,9 @@ done
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 project_dir="${CLAUDE_PROJECT_DIR:-$repo_root}"
-tooling_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 audit_file="$project_dir/.agents/state/last-audit.json"
 handoff_file="$project_dir/.agents/state/last-audit-handoff.json"
 
-# Libraries load only after the matcher, so a missing one never errors unrelated Bash
-# calls. A missing one exits 2: a PreToolUse hook that merely crashes is stepped over,
-# which on a deny gate lets the commit through unaudited.
-library_failure() { # library path
-  infrastructure_failure "$1 could not load" 'Restore this library from the installed plugin version, reload the host, and run its Bash syntax check.'
-}
-lib_dir="$tooling_root/.agents/lib"
 # Check first: under `set -e`, sourcing a missing file exits 1 before any `||` runs.
 for library in verdict-audit-state auditor-override-state subagent audit-task-file \
     audit-reflection audit-reflection-gate; do
@@ -949,7 +1024,8 @@ if [[ -z "${GITHOOK_DELEGATED:-}" ]]; then
           'Run /reload-plugins in Claude Code; if the host cannot reload, wait for a new session with the repository version and retry there.' \
           'Loaded and adopted plugin versions match.'
       fi
-      if [[ -z "${CLAUDECODE:-}" && -z "${CODEX_SANDBOX:-}" && -z "${AGENT_GATED:-}" ]]; then
+      if [[ "$match" == *:origin \
+            || ( -z "${CLAUDECODE:-}" && -z "${CODEX_SANDBOX:-}" && -z "${AGENT_GATED:-}" ) ]]; then
         # The manifest retains its shell with `; exit $?`. Without that launcher,
         # a final-command exec would make the grandparent a possible human shell.
         if [[ "$#" != 2 || "${1:-}" != --launcher-pid || "${2:-}" != "$PPID" ]]; then
@@ -970,7 +1046,7 @@ if [[ -z "${GITHOOK_DELEGATED:-}" ]]; then
         [[ -r "$lib_dir/git-agent-origin.sh" && -r "$hooks_path/../.agents/lib/git-agent-origin.sh" ]] \
           || block_git recover 'Installed Git hooks cannot preserve agent origin.' \
             'Update the repository tooling and reload the plugin before retrying.' 'Both installed git-agent-origin.sh libraries are readable and versions match.'
-        # Only markerless delegation records origin, so only it needs this library.
+        # This library is required only when Git needs process-based origin.
         # shellcheck source=../lib/git-agent-origin.sh
         source "$lib_dir/git-agent-origin.sh" || library_failure "$lib_dir/git-agent-origin.sh"
         git_agent_origin_record "$repo_root" "$handoff_owner_pid" "$handoff_owner_start_token" \

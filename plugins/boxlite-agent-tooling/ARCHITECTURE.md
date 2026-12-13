@@ -53,6 +53,23 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 ### Commit/push attempts
 
+PreToolUse reads `tool_input.command` or `tool_input.cmd` and checks the first matching Git operation in the current worktree.
+The [shell scanner](.agents/lib/shell-scan.sh) inspects prefixes, chains, substitutions and shell heredocs without executing them.
+It records unquoted redirection positions and keeps process substitutions inside their words.
+
+For example, printing `"<<EOF"` leaves subsequent commands visible to the scanner.
+The hook binds the complete `env FILES='a b' git commit -m 'fix: update files'` command, including the quoted file list.
+
+| Input | Audit behavior |
+| --- | --- |
+| Leading assignments or `env` with assignments | Empty values, quoted spaces, escapes and substitutions stay inside the assignment. |
+| `env -iu TMPDIR release.version=1 git commit` | Consume the unset operand and accept environment names that contain dots. |
+| Marker assignment, `env` with ignore-environment or unset options, or Git inside an executable heredoc | Require [launcher ownership](.githooks/README.md#git-gates) even if the host hook sees a marker. |
+| Commit | Save the command hash and up to 8,192 bytes of text. Oversized commands retain only the hash. |
+| Push | Save the command hash and session context. Git supplies the outgoing refs to pre-push. |
+
+This requires a delivered shell event. Git global options, wrapper directory changes, computed commands and `env -S` are outside this matcher’s contract.
+
 See [attempt ownership and next actions](.agents/hooks/audit/architecture.md#commitpush-attempts).
 
 ### Timed subagents
@@ -196,7 +213,7 @@ Claude/Copilot use `skills` and `agents` aliases. Host parity checks Codex's can
 | Library | Used by | Owns |
 | --- | --- | --- |
 | `.agents/lib/tooling-profile.sh` | Installer, refresh, verification, profile validation, host bootstraps | Profile `tooling` fields and hold policy; callers report its error. |
-| `.agents/lib/shell-scan.sh` | `.agents/hooks/preflight-pr-review.sh`, `.agents/hooks/preflight-design-worker.sh` | Splits shell source into simple commands without running it. |
+| `.agents/lib/shell-scan.sh` | `.agents/hooks/preflight-commit-push.sh`, `.agents/hooks/preflight-pr-review.sh`, `.agents/hooks/preflight-design-worker.sh` | Splits shell source into simple commands without running it. |
 | `.agents/lib/pr-watch-attachment.jq` | `.agents/hooks/post-remote-write-watch.sh`, `.agents/watch/pr-watch-attach.sh` | Pre-push attachment manifest schema. |
 | `.githooks/hook-lib.sh` | Git hooks | Delegated commit/push gate call and the sync-then-chain step. |
 | `.agents/lib/commit-push-evidence.sh` | Pre-push and headless commit/push auditor | Complete-source checks and identical sanitized push rendering; see [published-main merges](.githooks/README.md#published-main-merges). |

@@ -5,14 +5,28 @@
 # shell_scan_fragment SOURCE splits SOURCE into simple commands without running
 # it. At each simple-command boundary it calls the caller's
 # finish_simple_command, which reads the dynamically scoped shell_words arrays
-# (words plus per-word quote, dynamic, glob, redirection, and escape flags) and
+# (words, flags, and the first unquoted redirection offset per word) and
 # must call shell_scan_finish_word first. Substitutions, process substitutions,
 # and executable heredoc bodies are scanned recursively and set the caller's
 # ambiguous_execution_context=1; recursive_scan_depth counts nesting.
 
+shell_scan_redirection_char() {
+  # Save the boundary before quote removal makes literal angle brackets
+  # indistinguishable from operators. Offsets refer to the decoded word.
+  if (( ! shell_word_redirection )); then
+    shell_word_redirect_offsets[${#shell_words[@]}]="${#shell_word}"
+  fi
+  shell_word+="$scan_char"
+  shell_word_started=1
+  shell_word_redirection=1
+}
+
 shell_scan_finish_word() {
-  local completed_word completed_quoted completed_escaped
+  local completed_word completed_quoted completed_escaped redirect=""
   (( shell_word_started )) || return 0
+  if (( shell_word_redirection )); then
+    redirect="${shell_word:shell_word_redirect_offsets[${#shell_words[@]}]}"
+  fi
   completed_word="$shell_word"
   completed_quoted="$shell_word_quoted"
   completed_escaped="$shell_word_escaped"
@@ -35,7 +49,7 @@ shell_scan_finish_word() {
     pending_heredoc_delimiter="$completed_word"
     pending_heredoc_expands=$(( completed_quoted == 0 && completed_escaped == 0 ))
     heredoc_expect=0
-  elif [[ "$completed_word" =~ ^[0-9]*\<\<(-?)(.*)$ \
+  elif [[ "$redirect" =~ ^\<\<(-?)(.*)$ \
        && "${BASH_REMATCH[2]}" != \<* ]]; then
     heredoc_strip_tabs=0
     [[ "${BASH_REMATCH[1]}" != - ]] || heredoc_strip_tabs=1
@@ -79,7 +93,13 @@ shell_scan_dollar_substitution() {
       case "$sub_char" in
         \\) sub_escaped=1 ;;
         "'"|'"') sub_quote="$sub_char" ;;
-        '#') sub_comment=1 ;;
+        '#')
+          # A hash inside a word, including ${name#pattern}, is data.
+          if (( sub_index == sub_start )) \
+            || [[ "${command_fragment:$((sub_index - 1)):1}" =~ [[:space:]\;\&\|\(\)\<\>] ]]; then
+            sub_comment=1
+          fi
+          ;;
         '(') sub_depth=$((sub_depth + 1)) ;;
         ')')
           sub_depth=$((sub_depth - 1))
@@ -201,10 +221,12 @@ shell_scan_fragment() {
   local -a shell_word_unquoted_dynamics=()
   local -a shell_word_unquoted_globs=()
   local -a shell_word_redirections=() shell_word_escapes=()
+  local -a shell_word_redirect_offsets=()
   local shell_word="" shell_word_started=0 shell_word_quoted=0 shell_word_dynamic=0
   local shell_word_escaped=0 shell_word_unquoted_dynamic=0 shell_word_unquoted_glob=0
   local shell_word_redirection=0
   local scan_index=0 scan_length="${#command_fragment}" scan_quote=""
+  local parameter_depth=0
   local scan_escaped=0 scan_comment=0 scan_char="" scan_next=""
   local pending_heredoc_delimiter="" pending_heredoc_expands=0
   local pending_heredoc_executes_body=0
@@ -288,6 +310,18 @@ shell_scan_fragment() {
       scan_index=$((scan_index + 1))
       continue
     fi
+    # A parameter expansion is part of the containing word. Keep scanning
+    # quotes and executable substitutions inside its default or pattern.
+    if (( parameter_depth )); then
+      case "$scan_char" in
+        '}') parameter_depth=$((parameter_depth - 1)) ;;
+        '$'|'"'|"'"|\\|'`') ;;
+        *)
+          shell_word+="$scan_char"
+          scan_index=$((scan_index + 1))
+          continue ;;
+      esac
+    fi
     case "$scan_char" in
       \\) scan_escaped=1 ;;
       '$')
@@ -302,6 +336,9 @@ shell_scan_fragment() {
           ambiguous_execution_context=1
           shell_scan_dollar_substitution
         else
+          if [[ "$scan_next" == '{' ]]; then
+            parameter_depth=$((parameter_depth + 1))
+          fi
           shell_word+="$scan_char"
           shell_word_started=1
           if [[ "$scan_next" =~ [A-Za-z0-9_\{\*@#\?\$!\-] ]]; then
@@ -349,9 +386,7 @@ shell_scan_fragment() {
         if [[ "$scan_next" == '>' \
            || ( "$shell_word_redirection" == 1 \
              && ( "$shell_word" == *'>' || "$shell_word" == *'<' ) ) ]]; then
-          shell_word+="$scan_char"
-          shell_word_started=1
-          shell_word_redirection=1
+          shell_scan_redirection_char
         else
           ambiguous_execution_context=1
           finish_simple_command
@@ -367,17 +402,15 @@ shell_scan_fragment() {
         fi
         ;;
       '<'|'>')
-        shell_word+="$scan_char"
-        shell_word_started=1
-        shell_word_redirection=1
         if [[ "$scan_next" == '(' ]]; then
           # Process substitution is one shell word even though it contains a
           # parenthesized command. Reuse the balanced-substitution scanner so
           # grouping separators inside it cannot split the surrounding argv.
           ambiguous_execution_context=1
-          shell_word_dynamic=1
-          shell_word_unquoted_dynamic=1
+          shell_word+="$scan_char()"
           shell_scan_dollar_substitution
+        else
+          shell_scan_redirection_char
         fi
         ;;
       '*'|'?'|'[')
