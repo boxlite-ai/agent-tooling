@@ -2431,4 +2431,62 @@ else
   bad 'escalation asks never wait and default to no change'
 fi
 
+echo
+echo "## PR writes start or reuse the branch watcher"
+# A PR opened after a --no-verify push, or after the pre-push watcher ended, has
+# no live generation. The PR write itself must start one, bound to the PR the
+# current branch heads, before the hook prints the stream command.
+cd "$REPO" || exit 1
+git -C "$REPO" checkout -q harness-branch
+WATCH_DIR="$REPO/.git/pr-watch"
+WATCH_KEY="$(pr_watch_branch_key harness-branch)"
+stop_harness_watchers() {
+  pkill -f "$WATCHER --branch harness-branch" 2>/dev/null || true
+  local deadline=$(( SECONDS + 10 ))
+  while (( SECONDS < deadline )); do
+    pgrep -f "$WATCHER --branch harness-branch" >/dev/null 2>&1 || break
+    sleep 0.2
+  done
+  pkill -9 -f "$WATCHER --branch harness-branch" 2>/dev/null || true
+  rm -rf "$WATCH_DIR"
+}
+# Prints "<owner-ready> <watch_start pr>" or "none" when no generation started.
+pr_write_watch() {  # command response branch-pr
+  local owner ready started
+  jq -nc --arg c "$1" --arg r "$2" \
+      '{tool_input:{command:$c}, tool_response:{stdout:$r, stderr:""}}' \
+    | STUB_PR_NUMBER="$3" "$HOOK" >/dev/null 2>&1
+  owner="$(pr_watch_owner_read "$WATCH_DIR/$WATCH_KEY.lock" 2>/dev/null)" \
+    || { printf 'none'; return; }
+  IFS=$'\t' read -r _ _ ready <<<"$owner"
+  started="$(jq -r 'select(.kind == "watch_start") | .pr' \
+    "$WATCH_DIR/$WATCH_KEY.jsonl" 2>/dev/null | tail -1)"
+  printf '%s %s' "$ready" "$started"
+}
+trap 'stop_harness_watchers; rm -rf "$TMP"' EXIT
+
+stop_harness_watchers
+check_eq "gh pr create with no live watcher starts one for the PR" \
+  "$(pr_write_watch "gh pr create -t x" "https://github.com/acme/widget/pull/42" 42)" \
+  "true 42"
+first_owner="$(pr_watch_owner_read "$WATCH_DIR/$WATCH_KEY.lock" 2>/dev/null | cut -f2)"
+first_lines="$(wc -l < "$WATCH_DIR/$WATCH_KEY.jsonl" | tr -d ' ')"
+pr_write_watch "gh pr edit 42 -t y" "https://github.com/acme/widget/pull/42" 42 >/dev/null
+second_owner="$(pr_watch_owner_read "$WATCH_DIR/$WATCH_KEY.lock" 2>/dev/null | cut -f2)"
+second_lines="$(wc -l < "$WATCH_DIR/$WATCH_KEY.jsonl" | tr -d ' ')"
+check_eq "a second PR write reuses the live generation and keeps its journal" \
+  "$([[ -n "$first_owner" && "$first_owner" == "$second_owner" ]] && echo same)/$(( second_lines >= first_lines ))" \
+  "same/1"
+
+stop_harness_watchers
+check_eq "a PR write on a branch heading no PR starts nothing" \
+  "$(pr_write_watch "gh pr create -t x" "" "")" "none"
+
+stop_harness_watchers
+check_eq "gh pr comment on another PR binds the watcher to the branch's own PR" \
+  "$(pr_write_watch "gh pr comment 99 -b hi" \
+      "https://github.com/acme/widget/pull/99#issuecomment-1" 7)" \
+  "true 7"
+stop_harness_watchers
+
 assert_result

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PostToolUse hook: after a successful remote write, tell the running agent to
 # attach a consumer to the pr-watch event stream. .githooks/pre-push starts the
-# producer for every pusher; this hook bridges its stream into the session.
+# producer for every pusher; a PR write starts or reuses one for the PR its branch
+# heads. This hook bridges the stream into the session.
 #
 # * Advisory, not `decision: "block"`: the write already happened, and the
 #   auto-fix loop this arms ends in a push, so a block would deadlock it.
@@ -647,13 +648,26 @@ if [[ -n "$guarded_pr_url" ]]; then
   esac
   [[ "$guarded_pr_url" == "https://github.com/$slug/pull/"* ]] || exit 0
   pr_number="${guarded_pr_url##*/}"
+  watch_pr="$pr_number"
 else
   pr_number="$(printf '%s' "$response" \
     | sed -n 's#.*/pull/\([0-9][0-9]*\).*#\1#p' | head -1)"
-  if [[ ! "$pr_number" =~ ^[0-9]+$ ]]; then
+  if [[ ! "$pr_number" =~ ^[0-9]+$ || "$remote_write_kind" == gh_pr ]]; then
     lookup_pr_number_bounded "$slug" "$branch" || true
-    pr_number="$bounded_pr_number"
+    [[ "$pr_number" =~ ^[0-9]+$ ]] || pr_number="$bounded_pr_number"
   fi
+  # A raw PR write binds to the PR this branch heads, never to a number printed
+  # by the command, which may name another PR or only quote a PR command.
+  watch_pr=""
+  [[ "$remote_write_kind" == gh_pr ]] && watch_pr="$bounded_pr_number"
+fi
+
+# A PR write starts the branch watcher, or reuses the live one, when pre-push was
+# skipped or its watcher already ended. It runs before the stream command is
+# built because a new generation retires the branch journal.
+if [[ "$watch_pr" =~ ^[1-9][0-9]*$ ]] && mkdir -p "$state_dir" 2>/dev/null; then
+  pr_watch_start "$tooling_root/.agents/watch/pr-watch.sh" "$state_dir" \
+    "$branch" "" "$watch_pr" >/dev/null 2>&1 || true
 fi
 
 # All potentially slow work is complete. Consume the manifest only when this

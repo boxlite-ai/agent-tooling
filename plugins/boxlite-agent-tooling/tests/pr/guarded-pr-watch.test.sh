@@ -3,7 +3,21 @@ set -euo pipefail
 
 plugin="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 scratch="$(mktemp -d)"
-trap 'rm -rf -- "$scratch"' EXIT
+watcher_pattern="$plugin/.agents/watch/pr-watch.sh --branch feature"
+stop_watchers() {
+  pkill -f "$watcher_pattern" 2>/dev/null || true
+  local deadline=$(( SECONDS + 10 ))
+  while (( SECONDS < deadline )) && pgrep -f "$watcher_pattern" >/dev/null 2>&1; do
+    sleep 0.2
+  done
+  pkill -9 -f "$watcher_pattern" 2>/dev/null || true
+}
+trap 'stop_watchers; rm -rf -- "$scratch"' EXIT
+# A started watcher polls gh; keep it offline.
+mkdir -p "$scratch/bin"
+printf '#!/bin/sh\nexit 0\n' > "$scratch/bin/gh"
+chmod +x "$scratch/bin/gh"
+export PATH="$scratch/bin:$PATH"
 # shellcheck source=../../.agents/lib/pr-watch-state.sh
 source "$plugin/.agents/lib/pr-watch-state.sh"
 # shellcheck source=../../.agents/lib/verdict-audit-state.sh
@@ -19,10 +33,15 @@ branch_key="$(pr_watch_branch_key feature)"
 state="$repo/.git/pr-watch"
 log="$state/$branch_key.jsonl"
 lock="$state/$branch_key.lock"
-mkdir -p "$lock"
 token="$(verdict_audit_process_start_token "$$")"
-jq -nc --argjson pid "$$" --arg token "$token" --arg id "$id" \
-  '{schema:1,pid:$pid,start_token:$token,watch_id:$id,ready:true}' > "$lock/owner.json"
+# This test process stands in for the live producer that owns generation $id.
+own_fixture_lock() {
+  rm -rf "$lock"
+  mkdir -p "$lock"
+  jq -nc --argjson pid "$$" --arg token "$token" --arg id "$id" \
+    '{schema:1,pid:$pid,start_token:$token,watch_id:$id,ready:true}' > "$lock/owner.json"
+}
+own_fixture_lock
 url=https://github.com/acme/widget/pull/42
 other=https://github.com/acme/widget/pull/41
 digest="$(printf '%s' "$repo" | shasum -a 256 | awk '{print $1}')"
@@ -63,6 +82,19 @@ if [[ "${1:-}" != stream ]]; then
     [[ "$(case_output codex "$command" "$repo" "$forged")" == '' ]] \
       || fail 'extra or truncated output attached'
   done
+  # With no live generation, a confirmed write starts one bound to its PR and
+  # attaches the stream to that new generation.
+  rm -rf "$lock"
+  started="$(case_output claude "$command" "$repo" "$structured")"
+  owner="$(pr_watch_owner_read "$lock")" || fail 'confirmed write without a watcher started none'
+  IFS=$'\t' read -r _ started_id started_ready <<<"$owner"
+  [[ "$started_ready" == true && "$started_id" != "$id" \
+     && "$started" == *"--watch-id $started_id --expect-pr-url $url"* ]] \
+    || fail 'confirmed write did not attach its new generation'
+  [[ "$(jq -r 'select(.kind == "watch_start") | .pr' "$log" | tail -1)" == 42 ]] \
+    || fail 'started generation is not bound to the written PR'
+  stop_watchers
+  own_fixture_lock
 fi
 
 event() {

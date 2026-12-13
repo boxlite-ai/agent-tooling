@@ -7,7 +7,8 @@
 # but not ended. Use --watch-id to bind replay to one explicit generation. One
 # lifetime budget covers replay plus every later poll; once it
 # is exhausted the stream suppresses bodies until one final omission/terminal
-# summary reports the generation's watch_end.
+# summary reports the generation's watch_end. A no_live_generation error carries a
+# `recovery` start command when the last generation ended before its PR closed.
 #
 # Usage: pr-watch-stream.sh <event-log> [poll-seconds] [--watch-id <id>]
 #        [--expect-pr-url <url>] [--ready-fd 4]
@@ -203,12 +204,13 @@ stream_sleep() {  # positive-seconds
   return "$status"
 }
 
-stream_error() {
-  local reason="$1" message="$2"
+stream_error() {  # reason message [extra-json-object]
+  local reason="$1" message="$2" extra="${3:-}"
+  [[ -n "$extra" ]] || extra='{}'
   jq -nc --arg reason "$reason" --arg message "$message" \
-    --arg watch_id "$watch_id" \
+    --arg watch_id "$watch_id" --argjson extra "$extra" \
     '{kind:"stream_error", reason:$reason, message:$message}
-     + (if $watch_id == "" then {} else {watch_id:$watch_id} end)'
+     + (if $watch_id == "" then {} else {watch_id:$watch_id} end) + $extra'
 }
 
 rewind_log() { perl -e 'sysseek(STDIN, 0, 0) or exit 1' <&3; }
@@ -406,10 +408,11 @@ fi
 observed_lines="$(file_lines)"
 validate_measurement "$observed_size" "$observed_lines" || exit 1
 
-refresh_startup_state() {  # timeout reason, message
-  local current_identity current_size current_lines
+refresh_startup_state() {  # timeout reason, message, [timeout extra-json-command]
+  local current_identity current_size current_lines extra=""
   if (( SECONDS >= deadline )); then
-    stream_error "$1" "$2"
+    [[ -z "${3:-}" ]] || extra="$("$3")" || extra=""
+    stream_error "$1" "$2" "$extra"
     return 1
   fi
   pause_until_deadline "$deadline" || true
@@ -437,12 +440,40 @@ refresh_startup_state() {  # timeout reason, message
   observed_lines="$current_lines"
 }
 
+# When the last generation ended before its PR merged or closed, name the command
+# that starts a new one. The stream stays read-only; the consumer runs the
+# command from its validated worktree.
+recovery_hint() {
+  local fields branch pr command
+  fields="$(read_log_range 1 "$observed_lines" | jq -Rnc '
+    reduce inputs as $raw (null;
+      (try ($raw | fromjson) catch null) as $event
+      | if ($event | type) == "object" and $event.kind == "watch_end"
+        then $event else . end)
+    | select(type == "object"
+        and ((.reason // "" | tostring) | test("^PR (MERGED|CLOSED)$") | not)
+        and (.branch | type == "string") and .branch != "")
+    | [.branch, (.pr // "" | tostring)]')" || fields=""
+  if [[ -z "$fields" ]]; then
+    printf '{}'
+    return 0
+  fi
+  branch="$(jq -r '.[0]' <<<"$fields")" || return 1
+  pr="$(jq -r '.[1]' <<<"$fields")" || return 1
+  printf -v command 'bash %q --branch %q' "$script_dir/pr-watch-start.sh" "$branch"
+  if [[ "$pr" =~ ^[1-9][0-9]*$ ]]; then
+    printf -v command '%s --pr %q' "$command" "$pr"
+  fi
+  jq -nc --arg command "$command" '{recovery:$command}'
+}
+
 # A default consumer waits for a live generation. This matters when an old,
 # already-ended journal exists before the newly armed producer publishes start.
 while [[ -z "$watch_id" ]]; do
   watch_id="$(latest_live_watch_id "$observed_lines")"
   [[ -n "$watch_id" ]] && break
-  refresh_startup_state no_live_generation "no live watch generation appeared before the wait limit" || exit 1
+  refresh_startup_state no_live_generation "no live watch generation appeared before the wait limit" \
+    recovery_hint || exit 1
 done
 
 if [[ -n "$requested_watch_id" ]]; then
