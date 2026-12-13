@@ -457,13 +457,13 @@ static_precedes_dynamic() {  # description, rendered prompt, static probe, dynam
 # Host-fixture subshells above do not change this suite's plugin root.
 # shellcheck disable=SC2031
 audit_criteria="$(subagent_prompt audit/commit-push-criteria "$PLUGIN_ROOT" "plugin_root=$PLUGIN_ROOT")"
-commit_runner_rendered="$(subagent_prompt audit/commit-push-runner "$PLUGIN_ROOT" \
+commit_runner_rendered="$(subagent_prompt audit/commit-push-runner "$PLUGIN_ROOT" audit_input_v1=CONTRACT \
   "audit_criteria=$audit_criteria" \
   'command_json={"marker":"DYNAMIC_COMMIT_RUNNER"}' head=h diff_hash=d \
   command_hash=c commit_subject_hash=s audit_context=DYNAMIC_COMMIT_CONTEXT)"
 static_precedes_dynamic "commit runner keeps reusable policy before run data" \
   "$commit_runner_rendered" 'findings: []' DYNAMIC_COMMIT_RUNNER
-commit_task_rendered="$(subagent_prompt audit/commit-push-task "$PLUGIN_ROOT" \
+commit_task_rendered="$(subagent_prompt audit/commit-push-task "$PLUGIN_ROOT" audit_input_v1=CONTRACT \
   "audit_criteria=$audit_criteria" \
   'task_input_json={"marker":"DYNAMIC_COMMIT_TASK"}')"
 static_precedes_dynamic "commit task keeps reusable policy before run data" \
@@ -471,7 +471,7 @@ static_precedes_dynamic "commit task keeps reusable policy before run data" \
 # The design task's deadline and record are run data too, so the shared rules come first.
 design_criteria="$(subagent_prompt audit/design-criteria "$PLUGIN_ROOT" "plugin_root=$PLUGIN_ROOT")"
 design_task_rendered="$(subagent_prompt audit/design-task "$PLUGIN_ROOT" \
-  "audit_criteria=$design_criteria" deadline=DYNAMIC_DESIGN_DEADLINE \
+  "audit_criteria=$design_criteria" deadline=DYNAMIC_DESIGN_DEADLINE result_limit=500 \
   'task_input_json={"marker":"DYNAMIC_DESIGN_TASK"}')"
 static_precedes_dynamic "design task keeps reusable policy before run data" \
   "$design_task_rendered" 'owned completion channel' DYNAMIC_DESIGN_DEADLINE
@@ -487,7 +487,7 @@ check "advice task states the recorder's item cap" 'at most 500 characters' "$ad
 # synchronously rather than emitting a spawn instruction, so the task-prompt twin it
 # used to pair with is gone; the byte-identical-body check that compared the two went
 # with it. run-verdict-audit.sh:909 is the single remaining consumer.
-verdict_rendered="$(subagent_prompt audit/verdict-runner "$PLUGIN_ROOT" \
+verdict_rendered="$(subagent_prompt audit/verdict-runner "$PLUGIN_ROOT" audit_input_v1=CONTRACT \
   'task_input_json={"marker":"DYNAMIC_VERDICT_TASK"}')"
 static_precedes_dynamic "verdict-runner keeps reusable policy before run data" \
   "$verdict_rendered" 'dossier bindings' DYNAMIC_VERDICT_TASK

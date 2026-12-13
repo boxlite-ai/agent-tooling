@@ -732,6 +732,30 @@ sys.exit(result.returncode)
                     if not child.stdout.closed:
                         child.communicate(timeout=10)
 
+    def test_incompatible_task_templates_fail_before_claim(self):
+        for name, slot in ((".claude/agents/design-auditor.md", "{{audit_input_v1}}"),
+                           (".agents/prompts/audit/design-task.md", "{{task_input_json}}")):
+            with self.subTest(name=name):
+                template = self.plugin / name
+                original = template.read_text()
+                template.write_text(original.replace(slot, "{{stale}}"))
+                result = self.hook()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("incompatible design", result.stderr)
+                self.assertFalse((self.bin / "observed").exists())
+                self.assertFalse((self.repo / ".git/agent-tooling-design-worker.json").exists())
+                template.write_text(original)
+
+    def test_changed_contract_cannot_publish(self):
+        # Change the copied validator between claim and completion.
+        with self.worker.open("a") as worker:
+            worker.write('\nwith (directory.parent / "plugin/.agents/lib/audit-task.jq").open("a") as f:\n')
+            worker.write('    f.write("# changed")\n')
+        result = self.hook()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed during review", result.stderr)
+        self.assertNotEqual(self.gate().returncode, 0)
+
     def test_shared_log_change_and_concurrent_assignment_fail_closed(self):
         (self.bin / "mode").write_text("pause")
         payload = {"tool_name":"Bash","cwd":str(self.repo),"tool_input":{

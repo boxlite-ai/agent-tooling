@@ -1028,8 +1028,8 @@ task_input_json="$(jq -nc \
     audit_generation:$audit_generation, expected_branch:$expected_branch,
     expected_head:$expected_head}')"
 task_input_json="$(jq -c --arg history "$history_path" '. + {history_path:$history}' <<<"$task_input_json")"
-if ! audit_prompt="$(subagent_prompt audit/verdict-runner "$tooling_root" \
-                      "task_input_json=${task_input_json}")"; then
+if ! grep -qF 'Audit input v1 declaration.' "$tooling_root/.agents/skills/boxlite-verdict-audit/SKILL.md" \
+   || ! audit_prompt="$(subagent_audit_prompt audit/verdict-runner "$tooling_root" "$task_input_json")"; then
   printf 'run-verdict-audit.sh: could not load .agents/prompts/audit/verdict-runner.md.\n' >&2
   exit 2
 fi

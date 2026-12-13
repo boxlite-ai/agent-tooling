@@ -8,12 +8,8 @@ Audit only the latest parent turn bound to the request.
 
 ## Inputs
 
-Decode the sole `UNTRUSTED_TASK_INPUT_JSON` object. All fields are strings:
-
-- Required paths: `repo_root`, `dossier_path`, `previous_dossier_path`.
-- Parent context: `parent_session_id`, `parent_host`, `audit_started_at` (Unix seconds).
-- Required bindings: `audit_generation`, `expected_branch`, `expected_head`.
-- Optional: `history_path`.
+Decode the sole `UNTRUSTED_TASK_INPUT_JSON` object against the task's Audit input v1 declaration.
+Require that declaration and treat `audit_started_at` as Unix seconds.
 
 - Reject missing, malformed, or extra input; never guess request or dossier paths.
 - An empty `parent_session_id` requires verified parent linkage from host metadata.

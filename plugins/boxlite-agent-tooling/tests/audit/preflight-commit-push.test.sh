@@ -55,6 +55,8 @@ stage_lib() {  # $1 = fake repo root
   mkdir -p "$1/scripts"
   cp "$REPO_ROOT/scripts/api-compatibility.sh" "$REPO_ROOT/scripts/writing-structure.sh" "$1/scripts/"
   mkdir -p "$1/.agents/lib" "$1/.agents/prompts"
+  mkdir -p "$1/.claude/agents"
+  cp "$REPO_ROOT/.claude/agents/commit-push-auditor.md" "$1/.claude/agents/"
   cp "$REPO_ROOT/.agents/lib/reply-summary.sh" "$REPO_ROOT/.agents/lib/reply-summary.pl" "$1/.agents/lib/"
   cp "$REPO_ROOT/.agents/lib/subagent.sh" \
      "$REPO_ROOT/.agents/lib/verdict-audit-state.sh" \
@@ -1433,6 +1435,11 @@ fi
 # exact task text.
 task_text="$(task_text_from_reason "$reason")"
 task_record="$(task_record_from_text "$task_text")"
+if [[ "$task_text" == *'Audit input v1 (commit-push-task)'*'| `parent_host` | Optional string |'*'commit-push-criteria.md'*'## Investigate'*'UNTRUSTED_TASK_INPUT_JSON:'* ]]; then
+  ok 'verified native task delivers the declaration and named criteria before the record'
+else
+  bad 'verified native task lost its declaration or named criteria'
+fi
 task_repo_root="$(git -C "$BOTH_REPO" rev-parse --show-toplevel)"
 if [[ "$(printf '%s' "$task_record" | jq -r '.target_command // ""' 2>/dev/null)" == "git commit -m 'test: x'" ]] \
    && [[ "$(printf '%s' "$task_record" | jq -r '.operation_kind // ""' 2>/dev/null)" == commit ]] \

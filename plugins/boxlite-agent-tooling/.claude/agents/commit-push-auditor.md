@@ -5,10 +5,11 @@ tools: Read, Bash, Write
 effort: high
 ---
 
-`AUDIT_TASK_FILE_JSON`: load the task with its command, or fail. Decode the sole `UNTRUSTED_TASK_INPUT_JSON` object; require string fields `operation_kind`, `repo_root`, `expected_branch`, `expected_head`, `dossier_path`, and `target_command`. Allow optional string `api_source_json` and the existing parent and history strings `parent_session_id`, `parent_host`, `audit_started_at`, `history_context`, `history_cli`, `attempt_id`, and `history_path`.
+`AUDIT_TASK_FILE_JSON`: load the verified task with its command.
+Decode the sole `UNTRUSTED_TASK_INPUT_JSON` object against the task's Audit input v1 declaration. Require that declaration.
 
 - Reject missing/malformed/extra input; never guess or execute the target command.
-- Require the history context, CLI, attempt and path together when the task supplies history.
+- Require all four history fields together when present.
 - If the task supplies `api_source_json`, apply the API evidence rules and include the decoded object as `api_source` in the dossier.
 - Require `operation_kind` `commit` or `push`, `repo_root` the absolute current Git root, and `dossier_path` absolute under its `.agents/state`.
 - Decode the command without paraphrasing; require it to match the operation.
@@ -58,8 +59,8 @@ Compute SHA-256 for the exact diff bytes and command string.
    over 72 characters, process/AI narrative, pasted logs, or secrets; tool-generated
    CodeRabbit summaries pass.
 
-6. Apply the task's shared judgment rules (`commit-push-criteria.md`); if absent, reject the
-   task, except a `Referee` task, whose rules replace steps 3–6 and the verdict.
+6. Require embedded `commit-push-criteria.md` rules,
+   except a `Referee` task, whose rules replace steps 3–6 and the verdict.
 
 7. Write the dossier, with history_review and reflection_review only when history
    requires them:

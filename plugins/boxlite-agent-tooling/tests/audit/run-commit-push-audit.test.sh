@@ -1195,6 +1195,13 @@ git -C "$R_LARGE" add -A
 git -C "$R_LARGE" reset -q -- bin/codex
 large_out="$(audit "$R_LARGE" "$(bound_output "$R_LARGE" PASS '[]')")"
 large_prompt_bytes="$(evidence_prompt_bytes "$R_LARGE/prompt.txt")"
+if grep -qF 'Audit input v1 (commit-push-runner)' "$R_LARGE/prompt.txt" &&
+   grep -q '^Required: .*target_command_truncated' "$R_LARGE/prompt.txt" &&
+   grep -qF 'commit-push-criteria.md' "$R_LARGE/prompt.txt"; then
+  ok "headless task declares truncation and labels the shared criteria"
+else
+  bad "headless task missing declaration or named criteria"
+fi
 if [[ "$(verdict_of "$large_out")" == PASS ]] && (( large_prompt_bytes <= 6144 )) \
     && ! grep -q 'LARGE_DIFF_END' "$R_LARGE/prompt.txt"; then
   ok "large diff and many long paths stay within the 6 KiB prompt ceiling (${large_prompt_bytes} bytes)"
@@ -1692,6 +1699,8 @@ fi
 echo
 echo "## SHA-256 Git repositories keep the audit contract end to end"
 R_SHA256="$(setup sha256)"
+mkdir -p "$R_SHA256/.claude/agents"
+cp "$REPO_ROOT/.claude/agents/commit-push-auditor.md" "$R_SHA256/.claude/agents/"
 cp "$REPO_ROOT/.agents/hooks/preflight-commit-push.sh" "$R_SHA256/.agents/hooks/"
 mkdir -p "$R_SHA256/scripts"
 cp "$REPO_ROOT/scripts/api-compatibility.sh" "$REPO_ROOT/scripts/writing-structure.sh" "$R_SHA256/scripts/"

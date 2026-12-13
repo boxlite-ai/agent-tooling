@@ -771,9 +771,8 @@ build_prompt() {  # evidence file, evidence sha256
     printf 'Internal: cannot load nonempty commit-push-criteria prompt\n' >&2
     return 1
   fi
-  if ! subagent_prompt audit/commit-push-runner "$tooling_root" \
+  if ! subagent_audit_prompt audit/commit-push-runner "$tooling_root" "$command_json" \
          "audit_criteria=${audit_criteria}" \
-         "command_json=${command_json}" \
          "head=${head}" \
          "diff_hash=${diff_hash}" \
          "command_hash=${command_hash}" \

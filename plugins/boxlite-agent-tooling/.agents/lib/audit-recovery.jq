@@ -3,9 +3,18 @@ include "audit-loop";
 def recovery_keys($names): type == "object" and keys == ($names | sort);
 def recovery_hash: type == "string" and test("\\A[0-9a-f]{64}\\z");
 def recovery_task: type == "string" and test("\\A[0-9a-f]{32}\\z");
+
+# Keep the public field names shared with the reviewer declaration.
+def recovery_decision_fields: {id:"string",status:"upheld or retracted",evidence:"string"};
+def recovery_result_fields:
+  {candidate_sha256:"string",removed_scope:["string"],affected_sections:["string"],
+   preserved_requirements:["string"],findings:["string"]};
+def recovery_shrink_fields:
+  {task_id:"string",source_sha256:"string",deadline:"integer",round:"integer",
+   findings:[{id:"string",severity:"critical or high"}],original_design:"string",result:recovery_result_fields};
 def recovery_decisions:
   type == "array" and length <= 144 and all(.[];
-    recovery_keys(["id","status","evidence"])
+    recovery_keys(recovery_decision_fields | keys)
     and (.id | type == "string" and length > 0 and utf8bytelength <= 2048)
     and (.status | IN("upheld","retracted"))
     and (.evidence | type == "string" and length > 0 and utf8bytelength <= 2048
@@ -15,13 +24,13 @@ def recovery_texts:
   type == "array" and length > 0 and length <= 50 and all(.[];
     type == "string" and length > 0 and utf8bytelength <= 2048 and (test("[[:cntrl:]]") | not));
 def recovery_shrink_result:
-  recovery_keys(["candidate_sha256","removed_scope","affected_sections","preserved_requirements","findings"])
+  recovery_keys(recovery_result_fields | keys)
   and (.candidate_sha256 | recovery_hash)
   and all(.preserved_requirements,.findings; recovery_texts)
   and all(.removed_scope,.affected_sections; . == [] or recovery_texts)
   and ([.findings[]] | length == (unique | length));
 def recovery_reservation($kind):
-  (del(.worker_provenance,.original_design) | recovery_keys(["task_id","source_sha256","deadline","round","findings","result"]))
+  (del(.worker_provenance,.original_design) | recovery_keys(recovery_shrink_fields | del(.original_design) | keys))
   and (.task_id | recovery_task) and (.source_sha256 | recovery_hash)
   and (.deadline | type == "number" and . > 0 and . == floor)
   and (.round | type == "number" and . >= 0 and . < 16 and . == floor)

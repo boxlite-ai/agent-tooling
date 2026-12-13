@@ -59,6 +59,7 @@ class Profiles(unittest.TestCase):
         captured = {"snapshot": {"body": "design", "content_sha256": "0" * 64},
                     "request": {}, "state": {}, "root": "/fixture", "url": "https://example.invalid/design"}
         audit = worker.task_text(captured, "auditor", 0, []).split("# This run")[0]
+        captured["request"] = {"verdict": "PASS", "findings": [], "advisories": []}
         advice = worker.task_text(captured, "advisor", 0, []).split("# This run")[0]
         research = audit.split("Assigned standard boxlite-design-doc:")[1].split("## Design")[0]
         for rule in ("Bug history (fixes only)", "mixed changes", "Git history",
