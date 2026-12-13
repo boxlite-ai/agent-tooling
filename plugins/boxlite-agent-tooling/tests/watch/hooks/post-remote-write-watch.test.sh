@@ -28,6 +28,8 @@ source "$REPO_ROOT/.agents/lib/pr-watch-state.sh"
 source "$REPO_ROOT/.agents/lib/verdict-audit-state.sh"
 # shellcheck source=../../lib/assert.sh
 source "$REPO_ROOT/tests/lib/assert.sh"
+# shellcheck source=../../lib/watch-fixtures.sh
+source "$REPO_ROOT/tests/lib/watch-fixtures.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -2441,13 +2443,7 @@ git -C "$REPO" checkout -q harness-branch
 WATCH_DIR="$REPO/.git/pr-watch"
 WATCH_KEY="$(pr_watch_branch_key harness-branch)"
 stop_harness_watchers() {
-  pkill -f "$WATCHER --branch harness-branch" 2>/dev/null || true
-  local deadline=$(( SECONDS + 10 ))
-  while (( SECONDS < deadline )); do
-    pgrep -f "$WATCHER --branch harness-branch" >/dev/null 2>&1 || break
-    sleep 0.2
-  done
-  pkill -9 -f "$WATCHER --branch harness-branch" 2>/dev/null || true
+  stop_fixture_watchers "$WATCH_DIR"
   rm -rf "$WATCH_DIR"
 }
 # Prints "<owner-ready> <watch_start pr>" or "none" when no generation started.

@@ -3,16 +3,8 @@ set -euo pipefail
 
 plugin="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 scratch="$(mktemp -d)"
-watcher_pattern="$plugin/.agents/watch/pr-watch.sh --branch feature"
-stop_watchers() {
-  pkill -f "$watcher_pattern" 2>/dev/null || true
-  local deadline=$(( SECONDS + 10 ))
-  while (( SECONDS < deadline )) && pgrep -f "$watcher_pattern" >/dev/null 2>&1; do
-    sleep 0.2
-  done
-  pkill -9 -f "$watcher_pattern" 2>/dev/null || true
-}
-trap 'stop_watchers; rm -rf -- "$scratch"' EXIT
+state=""
+trap '[[ -z "$state" ]] || stop_fixture_watchers "$state"; rm -rf -- "$scratch"' EXIT
 # A started watcher polls gh; keep it offline.
 mkdir -p "$scratch/bin"
 printf '#!/bin/sh\nexit 0\n' > "$scratch/bin/gh"
@@ -22,6 +14,8 @@ export PATH="$scratch/bin:$PATH"
 source "$plugin/.agents/lib/pr-watch-state.sh"
 # shellcheck source=../../.agents/lib/verdict-audit-state.sh
 source "$plugin/.agents/lib/verdict-audit-state.sh"
+# shellcheck source=../lib/watch-fixtures.sh
+source "$plugin/tests/lib/watch-fixtures.sh"
 unset BOXLITE_PR_WATCH
 repo="$scratch/repo with spaces"
 git init -q -b feature "$repo"
@@ -93,7 +87,7 @@ if [[ "${1:-}" != stream ]]; then
     || fail 'confirmed write did not attach its new generation'
   [[ "$(jq -r 'select(.kind == "watch_start") | .pr' "$log" | tail -1)" == 42 ]] \
     || fail 'started generation is not bound to the written PR'
-  stop_watchers
+  stop_fixture_watchers "$state"
   own_fixture_lock
 fi
 
