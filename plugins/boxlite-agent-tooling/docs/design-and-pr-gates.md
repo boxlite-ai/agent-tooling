@@ -60,6 +60,16 @@ The research log stays out of the design, which is for human reviewers:
 | Show | `design-doc.sh show` renders one verified capture and appends `## Research log (local)`, the log's `sha256:` line, and the log; advice anchors resolve against that text. The log is never published; deleting the clone loses it. |
 | Template | The design and [issue template](../../../.github/ISSUE_TEMPLATE/design.md) stay tool-free; the skill and audit prompts own the research protocol. |
 
+#### Bug history
+
+Before designing a fix, compare the original intent with related reports and earlier attempts.
+Keep searches and their limits in the local log. Cite findings that shape the fix in Problem or Lessons.
+
+For example, if a timeout prevents hangs, explain why a fix for premature cancellation must still bound stalled work.
+
+The design auditor checks each fix, including those in mixed changes. Skipping the investigation or omitting a decision-critical finding is high severity.
+An inconclusive search alone does not block approval, but unresolved correctness risks still matter.
+
 ### Audit rule ownership
 
 Specs own input/output; `design-criteria.md` owns steps/entry format (2048-byte cap); `design-outline.md` owns whole-design checks; tasks own deadlines and untrusted-record framing.

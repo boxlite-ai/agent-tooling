@@ -54,4 +54,19 @@ class Profiles(unittest.TestCase):
         self.assertNotIn("{{plugin_root}}",task)
         policy=(PLUGIN/"guidance/visuals.md").read_text()
         self.assertIn(policy.strip().splitlines()[-1],task)
+
+    def test_bug_history_in_review_tasks(self):
+        captured = {"snapshot": {"body": "design", "content_sha256": "0" * 64},
+                    "request": {}, "state": {}, "root": "/fixture", "url": "https://example.invalid/design"}
+        audit = worker.task_text(captured, "auditor", 0, []).split("# This run")[0]
+        advice = worker.task_text(captured, "advisor", 0, []).split("# This run")[0]
+        research = audit.split("Assigned standard boxlite-design-doc:")[1].split("## Design")[0]
+        for rule in ("Bug history (fixes only)", "mixed changes", "Git history",
+                     "open and closed issues", "reverts", "Problem or Lessons"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, research)
+        severity = "Skipped investigation or omitted material findings are high"
+        self.assertIn(severity, audit)
+        self.assertIn("An unknown origin alone is not a gap", audit)
+        self.assertNotIn(severity, advice)
 if __name__ == "__main__": unittest.main()
