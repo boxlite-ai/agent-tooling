@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Source after creating scratch. Existing validator/loop suites use a trusted fixture CLI.
 # Each submitted fixture judgment still traverses the real owned hook and subprocess.
 fixture_source_plugin="$plugin"
@@ -6,12 +7,13 @@ fixture_bin="$scratch/owned-worker-bin"
 mkdir -p "$fixture_bin"
 cp -R "$plugin" "$scratch/owned-plugin"
 plugin="$scratch/owned-plugin"
+cat "$plugin/tests/design/fixtures/public-response.py" >> "$plugin/scripts/design-worker-broker.py"
 cp "$fixture_source_plugin/tests/design/fixtures/owned-worker.py" "$fixture_bin/worker"
 chmod +x "$fixture_bin/worker"
 printf '#!/bin/sh\nexit 22\n' > "$fixture_bin/curl"
 chmod +x "$fixture_bin/curl"
 jq -nc --arg worker "$fixture_bin/worker" --arg curl "$fixture_bin/curl" \
-  '{versions:{codex:["0.162.1"],claude:["2.1.322"]},models:{codex:"fixture",claude:"fixture"},offline_research:true,
+  '{versions:{codex:["0.162.1"],claude:["2.1.322"]},models:{codex:"fixture",claude:"fixture"},
     executables:{codex:$worker,claude:$worker,curl:$curl}}' > "$plugin/.agents/design-worker-policy.json"
 fixture_cli="$scratch/owned-fixture-cli.sh"
 cat > "$fixture_cli" <<'SH'
