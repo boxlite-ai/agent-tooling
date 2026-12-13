@@ -552,6 +552,10 @@ prepare_audit_attempt() {  # task input JSON -> task input JSON with attempt fie
 
 audit_instruction() {
   local input="$task_input_json" task instruction
+  if ! grep -qF 'Audit input v1 declaration.' "$tooling_root/.claude/agents/commit-push-auditor.md"; then
+    printf 'audit-task: missing or incompatible commit-push-auditor specification\n' >&2
+    return 2
+  fi
   if [[ -n "$compatibility_base" ]]; then
     local candidate="$head"
     if [[ "$kind" == commit ]]; then candidate="$(git -C "$repo_root" write-tree)" || return 2; fi
@@ -571,11 +575,11 @@ audit_instruction() {
       else empty end')" || return 2
   fi
   if [[ -n "$referee_findings" ]]; then
-    task="$(subagent_prompt audit/commit-push-referee "$tooling_root" \
-      "referee_findings_json=${referee_findings}" "task_input_json=${input}")" || return 2
+    task="$(subagent_audit_prompt audit/commit-push-referee "$tooling_root" "$input" \
+      "referee_findings_json=${referee_findings}")" || return 2
   else
-    task="$(subagent_prompt audit/commit-push-task "$tooling_root" \
-      "audit_criteria=${audit_criteria}" "task_input_json=${input}")" || return 2
+    task="$(subagent_audit_prompt audit/commit-push-task "$tooling_root" "$input" \
+      "audit_criteria=${audit_criteria}")" || return 2
   fi
   task+=$'\n\n'"$(subagent_prompt audit/dossier-validation "$tooling_root" \
     "validator_json=$(jq -nc --arg path "$tooling_root/scripts/validate-audit-dossier.sh" '{path:$path}')")" || return 2

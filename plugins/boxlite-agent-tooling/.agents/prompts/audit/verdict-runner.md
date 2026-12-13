@@ -1,9 +1,11 @@
 ---
 name: verdict-runner
 used-by: .agents/hooks/audit/run-verdict-audit.sh
-placeholders: task_input_json
+placeholders: audit_input_v1, task_input_json
 description: Headless verdict scope, inputs, and dossier binding.
 ---
+
+{{audit_input_v1}}
 
 Apply the loaded boxlite-verdict-audit skill to one cold, independent audit.
 

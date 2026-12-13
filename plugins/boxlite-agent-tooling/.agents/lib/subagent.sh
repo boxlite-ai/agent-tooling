@@ -69,7 +69,7 @@ subagent_json_string() {  # arbitrary text -> one JSON string literal
 
 # Load .agents/prompts/<group>/<name>.md and fill in its {{placeholders}}.
 #
-#   subagent_prompt audit/verdict-runner "$root" task_input_json="$input"
+#   subagent_audit_prompt audit/verdict-runner "$root" "$input"
 #
 # Prompts live as Markdown rather than as shell string literals because that is what
 # they are: documents someone edits, reviews in a diff, and reasons about without
@@ -84,8 +84,6 @@ subagent_json_string() {  # arbitrary text -> one JSON string literal
 # is the failure worth catching loudly — a model handed the literal text "{{branch}}"
 # will cheerfully treat it as a value and answer confidently about nothing.
 subagent_prompt() (  # $1 = prompt name, $2 = tooling root, then key=value pairs
-  # Preserve literal replacements on Bash 5.2 without changing the caller's options.
-  shopt -u patsub_replacement 2>/dev/null || true
   local name="${1:-}" root="${2:-}"
   if [[ -z "$name" || -z "$root" ]]; then
     printf 'subagent_prompt: name and root are required\n' >&2
@@ -99,11 +97,28 @@ subagent_prompt() (  # $1 = prompt name, $2 = tooling root, then key=value pairs
     return 2
   fi
 
-  local text pair key value supplied="" needed missing=""
+  local text pair key supplied="" needed missing=""
   text="$(subagent_strip_frontmatter "$file")" || return 2
   if [[ "$text" != *[![:space:]]* ]]; then
     printf 'subagent_prompt: empty prompt: %s\n' "$file" >&2
     return 2
+  fi
+
+  # Checked audit templates start with their declaration and consume every slot once.
+  if [[ "${1:-}" == audit_input_v1=* ]]; then
+    local required
+    if [[ "${text%%'{{audit_input_v1}}'*}" == *[![:space:]]* ]] ||
+       [[ "$name" != audit/commit-push-runner && "$text" != *$'UNTRUSTED_TASK_INPUT_JSON:\n{{task_input_json}}'* ]]; then
+      printf 'audit-task: incompatible %s template\n' "$name" >&2
+      return 2
+    fi
+    for pair in "$@"; do
+      required="{{${pair%%=*}}}"
+      if [[ "$text" != *"$required"* || "$text" == *"$required"*"$required"* ]]; then
+        printf 'audit-task: expected one %s slot in %s\n' "$required" "$name" >&2
+        return 2
+      fi
+    done
   fi
 
   for pair in "$@"; do
@@ -127,14 +142,38 @@ subagent_prompt() (  # $1 = prompt name, $2 = tooling root, then key=value pairs
     return 3
   fi
 
-  for pair in "$@"; do
-    key="${pair%%=*}"
-    value="${pair#*=}"
-    text="${text//\{\{$key\}\}/$value}"
+  # Consume only original slots. Evidence can itself contain a later placeholder.
+  local rendered="" slot pattern='\{\{([A-Za-z_][A-Za-z_0-9]*)\}\}'
+  while [[ "$text" =~ $pattern ]]; do
+    slot="${BASH_REMATCH[0]}"
+    key="${BASH_REMATCH[1]}"
+    rendered+="${text%%"$slot"*}"
+    text="${text#*"$slot"}"
+    for pair in "$@"; do
+      if [[ "${pair%%=*}" == "$key" ]]; then
+        rendered+="${pair#*=}"
+        break
+      fi
+    done
   done
-
-  printf '%s\n' "$text"
+  printf '%s\n' "$rendered$text"
 )
+
+# Validate the same compact JSON that will occupy the last data slot.
+subagent_audit_prompt() {  # template, plugin root, record, remaining substitutions
+  local name="$1" root="$2" record="$3" key=task_input_json description
+  shift 3
+  [[ "$name" != audit/commit-push-runner ]] || key=command_json
+  description="$(jq -ers -L "$root/.agents/lib" --arg role "${name#audit/}" '
+    include "audit-task";
+    if length != 1 then error("audit-task: expected one record") end
+    | .[0] | checked_task($role) | .description' <<<"$record")" || return 2
+  if [[ "$description" != "Audit input v1 (${name#audit/})"$'\n'* ]]; then
+    printf 'audit-task: incompatible %s definition\n' "$name" >&2
+    return 2
+  fi
+  subagent_prompt "$name" "$root" "audit_input_v1=$description" "$@" "$key=$record"
+}
 
 # Timed subagents (design #328): every auditor works to one deadline. Past it, the auditor
 # may only record its verdict, and one verdict-less stop is blocked. Hooks and runners

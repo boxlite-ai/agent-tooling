@@ -37,6 +37,17 @@ Keep error/status diagnostics, usage help, protocol markers, commands, and user-
 - The optional standalone reminder stays best effort.
 - Do not modify the protected writing skill without explicit authorization.
 
+## Audit task inputs
+
+Edit field types and required groups in [audit-task.jq](.agents/lib/audit-task.jq).
+Keep evidence interpretation in Markdown. Use the versioned input slot once, before untrusted data.
+
+- Design roles render a checked record in `design-worker.py` and pin the validator with the other launch inputs.
+- Git and verdict runners call `subagent_audit_prompt`. The template name selects the contract. Headless Git uses compact field names within its evidence budget.
+- When changing the protocol revision, update the validator, templates and dispatch checks together. Test the assembled task with missing, unexpected and optional fields.
+
+For example, a Git referee carries a complete history group but uses its own findings and rules instead of ordinary review criteria.
+
 ## Runtime contracts
 
 Lookup has no basename search, implicit Markdown inlining, or embedded Bash fallback. Callers explicitly require skill loading.

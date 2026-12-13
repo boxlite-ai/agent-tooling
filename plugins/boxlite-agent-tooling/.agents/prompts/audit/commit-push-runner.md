@@ -1,34 +1,26 @@
 ---
 name: commit-push-runner
 used-by: .agents/hooks/audit/run-commit-push-audit.sh
-placeholders: command_json, head, diff_hash, command_hash,
+placeholders: audit_input_v1, command_json, head, diff_hash, command_hash,
   commit_subject_hash, audit_context, audit_criteria
 description: Headless commit/push inputs and judgment.
 ---
 
-## Task
+{{audit_input_v1}}
 
-Headless commit/push audit: return schema-valid JSON.
+Headless commit/push audit: return schema-valid JSON. Reconcile history or provide null assessments when absent.
 
-## Constraints
-
-Reconcile history; absent history: null assessments.
-Never run the target command or print evidence, paths, environment, or secrets.
-Check command/subject/design bindings first; use shared criteria/test policy.
-
-Write only scratch.
-
-- Run the design reader there with `repo_root`.
-- Build commits from `index_tree`, pushes from validated new trees; verify trees; never copy working files.
+- Never run the target command or print evidence, paths, environment or secrets.
+- First check command, subject and design bindings.
+- Write only in scratch. Run the design reader there with `repo_root`.
+- Verify and build commit `index_tree` or validated push trees. Never copy working files.
 - Bind tests to trees and, for defect proof, the fully reverted baseline.
-- When api_source is present, verify api_report with api_report_sha256. Match source IDs and use the API evidence rules.
-- Begin shell commands with `export PATH="$TMPDIR/../bin:$PATH"`; check mktemp resolves there.
+- For API evidence, verify api_report against api_report_sha256 and match source IDs.
+- Start shell commands with `export PATH="$TMPDIR/../bin:$PATH"`; check mktemp resolves there.
 
 Work alone; ≤1 specialist for security/concurrency/migration/test-infrastructure beyond your judgment.
 
-## Review
-
-Apply runtime deadline policy.
+## Apply commit-push-criteria.md and runtime deadline policy
 
 {{audit_criteria}}
 

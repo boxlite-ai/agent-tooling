@@ -1,9 +1,11 @@
 ---
 name: commit-push-referee
 used-by: .agents/hooks/preflight-commit-push.sh
-placeholders: task_input_json, referee_findings_json
+placeholders: audit_input_v1, task_input_json, referee_findings_json
 description: Inputs for an independent recheck of repeated Git audit findings.
 ---
+
+{{audit_input_v1}}
 
 ## Task
 

@@ -161,6 +161,8 @@ setup() {
   # The gate resolves its shared libraries and prompt documents from its own location,
   # and refuses to gate without them rather than waving the commit through. A fake
   # repo running a COPY of the hook therefore needs both staged beside it.
+  mkdir -p "$d/.claude/agents"
+  cp "$REPO_ROOT/.claude/agents/commit-push-auditor.md" "$d/.claude/agents/"
   cp -R "$REPO_ROOT/.agents/lib/." "$d/.agents/lib/"
   cp "$REPO_ROOT/.agents/auditor-models.tsv" "$d/.agents/"
   cp -R "$REPO_ROOT/.agents/prompts/." "$d/.agents/prompts/"
@@ -172,6 +174,8 @@ setup() {
   cp -R "$REPO_ROOT/.githooks" "$REPO_ROOT/scripts" "$REPO_ROOT/guidance" "$plugin/"
   mkdir -p "$plugin/.agents"
   # The Git hooks delegate to the commit gate inside their own plugin copy.
+  mkdir -p "$plugin/.claude/agents"
+  cp "$REPO_ROOT/.claude/agents/commit-push-auditor.md" "$plugin/.claude/agents/"
   cp -R "$REPO_ROOT/.agents/hooks" "$REPO_ROOT/.agents/lib" "$REPO_ROOT/.agents/prompts" \
     "$REPO_ROOT/.agents/auditor-models.tsv" "$plugin/.agents/"
   # No PR watcher here: pre-push skips arming without its helpers, and

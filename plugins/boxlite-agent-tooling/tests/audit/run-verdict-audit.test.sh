@@ -142,6 +142,9 @@ prompt_record="$(sed -n '/^UNTRUSTED_TASK_INPUT_JSON:$/ { n; p; q; }' "$R/audit-
 expected_branch="$(git -C "$R" branch --show-current)"
 expected_head="$(git -C "$R" rev-parse HEAD)"
 prompt_record_valid=no
+grep -qF 'Audit input v1 (verdict-runner)' "$R/audit-prompt" &&
+  grep -qF '| `history_path` | Required absolute path |' "$R/audit-prompt" ||
+  { echo "FAIL: verdict prompt missing its history contract"; exit 1; }
 if printf '%s' "$prompt_record" | jq -e \
     --arg root "$(cd "$R" && pwd -P)" \
     --arg dossier "$(cd "$R" && pwd -P)/.agents/state/$(basename "$(session_state_path "$R" last-verdict.json "$injected_session")").audit-" \

@@ -27,6 +27,26 @@ An audit record without loop fields fails closed.
 - Standalone `verdict` and `advice` submissions exit 2 with a diagnostic on stderr and cannot authorize edits.
 - Critical/high gaps FAIL; low/nit gaps remain advisory; every round checks the complete design skill and outline.
 
+### Audit task inputs
+
+The [task contract](../.agents/lib/audit-task.jq) checks each outgoing role and supplies its field list before model launch.
+The gate still verifies the result against current state. Unexpected fields cannot grant review authority.
+
+For example, an ordinary audit after a referee sees the validated decisions.
+Reopening a retracted finding requires cited new evidence.
+The task keeps open findings and prefixed human overrules together, even when their combined count exceeds one result array's limit.
+
+| Shrink state | Next ordinary review |
+| --- | --- |
+| Pending | Finish the reservation first. |
+| No optional scope removed | Keep the consumed allowance in history. A later Redesign has no Shrink comparison. |
+| Bound candidate | Compare the complete candidate with the original, even when referee decisions also apply. |
+| Candidate changed before review | Restore the exact design and research log before retrying. |
+| Later revision after a recorded review | Preserve history and open findings without attaching the old comparison. |
+
+The gate reports missing or incompatible input definitions. Reload a consistent plugin installation before retrying.
+A hook can verify its own files but cannot inspect a host's cached specialist by name.
+
 ### Design result limits
 
 Generation and recording share `.agents/lib/design-result-limits.json`; `.agents/lib/design-result.jq` validates incoming arrays before publication.
@@ -72,7 +92,11 @@ An inconclusive search alone does not block approval, but unresolved correctness
 
 ### Audit rule ownership
 
-Specs own input/output; `design-criteria.md` owns steps/entry format (2048-byte cap); `design-outline.md` owns whole-design checks; tasks own deadlines and untrusted-record framing.
+The task contract owns input fields. Specs define procedures and outputs.
+Tasks supply deadlines and frame untrusted records.
+
+- `design-criteria.md` sets the steps and entry format (2048-byte cap).
+- `design-outline.md` defines whole-design checks.
 
 | Section | Rule | Severity |
 | --- | --- | --- |
