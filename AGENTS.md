@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=451866f1580d-dirty sha256=73aba8416848 -->
+<!-- agent-tooling:guidance:begin rev=b888da898302-dirty sha256=007661ebe9b7 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -57,6 +57,7 @@ Run `make test:guidance` from root.
 Every change goes: understand → research → design → implement → test → verify.
 
 Apply the `boxlite-clean-code` skill for design, implementation, refactoring, and maintainability review.
+Apply the `boxlite-frontend-engineering` skill to web UI design or code.
 
 MANDATORY: File all agent-tooling issues from any consumer in [upstream GitHub Issues](https://github.com/boxlite-ai/agent-tooling/issues).
 

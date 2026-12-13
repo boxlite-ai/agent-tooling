@@ -146,6 +146,7 @@ Ask your agent to work normally. Hooks check supported actions as they happen an
 | Highlight essential phrases while preserving meaning | [boxlite-reading-highlights](plugins/boxlite-agent-tooling/.agents/skills/boxlite-reading-highlights/SKILL.md) |
 | Extract essential knowledge or a minimal working example | [boxlite-distill](plugins/boxlite-agent-tooling/.agents/skills/boxlite-distill/SKILL.md) |
 | Write or review shell scripts, hooks, and gates | [boxlite-shell-engineering](plugins/boxlite-agent-tooling/.agents/skills/boxlite-shell-engineering/SKILL.md) |
+| Design, build, or check web UI in React, TypeScript, and Tailwind | [boxlite-frontend-engineering](plugins/boxlite-agent-tooling/.agents/skills/boxlite-frontend-engineering/SKILL.md) |
 | Iterate on design-review findings | [adversarial-iteration](plugins/boxlite-agent-tooling/.agents/skills/adversarial-iteration/SKILL.md) |
 | Register a design before implementation | [Design registration](plugins/boxlite-agent-tooling/CONTRIBUTING.md#pull-request-descriptions) |
 | Prepare or revise a PR description | [boxlite-pr-preparation](plugins/boxlite-agent-tooling/.agents/skills/boxlite-pr-preparation/SKILL.md) |
@@ -155,6 +156,7 @@ Skills load by name from the host. Try prompts:
 
 - "Use boxlite-writing to shorten this PR description."
 - "Use boxlite-shell-engineering to review this installer for POSIX portability."
+- "Use boxlite-frontend-engineering to build this settings page and run its UI check."
 - "Use google-code-review to review this diff."
 - "Use boxlite-clean-code to review this module's error handling without editing it."
 - "Use boxlite-distill to explain this module's core mechanism."

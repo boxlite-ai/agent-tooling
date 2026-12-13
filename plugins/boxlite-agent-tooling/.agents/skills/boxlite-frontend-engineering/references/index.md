@@ -1,0 +1,64 @@
+# Frontend reference sources
+
+## TL;DR
+
+Sources with permissive licenses are copied whole with their notices; others are summarized in our own words under `notes/` with links.
+
+## Use
+
+Load a source only for the task area that needs it; the skill's References table maps areas to files.
+Repository conventions and supported runtimes override upstream guidance.
+
+Copied files keep their upstream bytes; some are renamed so hosts don't load them as skills or instructions.
+Relative links keep their upstream meaning; follow them from the pinned source links below.
+
+## Copies and attribution
+
+Retrieved 2026-12-13; each upstream work keeps its own terms, separate from the repository's MIT license.
+
+| Source and authors | Local files | Terms |
+| --- | --- | --- |
+| Vercel, Web Interface Guidelines | [Guidelines](vercel/web-interface-guidelines.md) | [MIT](vercel/LICENSE) |
+| Anthropic, frontend-design skill | [Skill text](anthropic/frontend-design.md) | [Apache 2.0](anthropic/LICENSE.txt) |
+| Google, TypeScript Style Guide | [Guide](google/tsguide.md) | [CC BY 3.0](google/LICENSE) |
+| Meta and react.dev contributors | [Rules](react/rules-index.md) and five more pages in `react/` | [CC BY 4.0](react/LICENSE-DOCS.md) |
+| Microsoft, Playwright | [Best practices](playwright/best-practices-js.md) | [Apache 2.0](playwright/LICENSE) |
+| Airbnb, JavaScript Style Guide | [Guide](airbnb/javascript.md) | [MIT](airbnb/LICENSE.md) |
+
+[sources.json](sources.json) records each file's upstream path, revision, size, and SHA-256.
+
+| Upstream | Pinned source |
+| --- | --- |
+| Vercel | [434b7f9](https://github.com/vercel-labs/web-interface-guidelines/tree/434b7f91364665f2f733b310ec54809bf8f37937) |
+| Anthropic | [c82f95b](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/frontend-design) |
+| Google | [6bd108a](https://github.com/google/styleguide/blob/6bd108a865999fd4b3233d4b2879e4832cac0ee9/tsguide.md) |
+| react.dev | [3d9862b](https://github.com/reactjs/react.dev/tree/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content) |
+| Playwright | [dcbcc87](https://github.com/microsoft/playwright/blob/dcbcc870499b8c4f05da35d9a52cc9c930cc5b7a/docs/src/best-practices-js.md) |
+| Airbnb | [8ed1924](https://github.com/airbnb/javascript/blob/8ed19247bef145e3cc41b24a02dd1fe6d9b5e681/README.md) |
+
+## Linked sources
+
+The skill links Testing Library and the ARIA Authoring Practices at pinned upstream revisions; their pages are not copied here yet.
+
+| Source | Pages (MIT and W3C licenses) |
+| --- | --- |
+| Testing Library | [Guiding principles](https://github.com/testing-library/testing-library-docs/blob/bd2a98494ef62ec1977fbbc562dd630415720184/docs/guiding-principles.mdx), [query priority](https://github.com/testing-library/testing-library-docs/blob/bd2a98494ef62ec1977fbbc562dd630415720184/docs/queries/about.mdx) |
+| ARIA Authoring Practices | [Read me first](https://github.com/w3c/aria-practices/blob/58ad8278dcda846ba4c47781a0886cab6392ddad/content/practices/read-me-first/read-me-first-practice.html), [keyboard interface](https://github.com/w3c/aria-practices/blob/58ad8278dcda846ba4c47781a0886cab6392ddad/content/practices/keyboard-interface/keyboard-interface-practice.html) |
+
+## Own-words notes
+
+These sources have no open license or no current copyable file, so the notes restate their ideas and link them.
+
+| Note | Sources |
+| --- | --- |
+| [Tailwind](notes/tailwind.md) | Tailwind CSS v4 docs |
+| [React performance](notes/react-performance.md) | Vercel react-best-practices skill |
+| [Design foundations](notes/design-foundations.md) | Atlassian spacing, Apple HIG, APCA, WCAG 2.2 |
+| [Core Web Vitals](notes/web-vitals.md) | web.dev Web Vitals |
+
+## Refresh
+
+1. Pick a new upstream revision and download each file from the raw URL in `sources.json`.
+2. Update revision, size, and SHA-256 there and the pinned links above.
+3. Re-read the notes' sources and update the notes in our own words.
+4. Run `make test:plugin TEST_FILTER=boxlite-frontend-engineering`.
