@@ -22,9 +22,9 @@ Retrieved 2026-12-13; each upstream work keeps its own terms, separate from the 
 | Anthropic, frontend-design skill | [Skill text](anthropic/frontend-design.md) | [Apache 2.0](anthropic/LICENSE.txt) |
 | Google, TypeScript Style Guide | [Guide](google/tsguide.md) | [CC BY 3.0](google/LICENSE) |
 | Meta and react.dev contributors | [Rules](react/rules-index.md) and five more pages in `react/` | [CC BY 4.0](react/LICENSE-DOCS.md) |
-| Testing Library contributors | [Principles](testing-library/guiding-principles.mdx) | [MIT](testing-library/LICENSE) |
+| Testing Library contributors | [Principles](testing-library/guiding-principles.mdx), [queries](testing-library/queries-about.mdx) | [MIT](testing-library/LICENSE) |
 | Microsoft, Playwright | [Best practices](playwright/best-practices-js.md) | [Apache 2.0](playwright/LICENSE) |
-| W3C, ARIA Authoring Practices | [Read me first](apg/read-me-first-practice.html) | [W3C license](apg/LICENSE.md) |
+| W3C, ARIA Authoring Practices | [Read me first](apg/read-me-first-practice.html), [keyboard](apg/keyboard-interface-practice.html) | [W3C license](apg/LICENSE.md) |
 | Airbnb, JavaScript Style Guide | [Guide](airbnb/javascript.md) | [MIT](airbnb/LICENSE.md) |
 
 [sources.json](sources.json) records each file's upstream path, revision, size, and SHA-256.
@@ -39,15 +39,6 @@ Retrieved 2026-12-13; each upstream work keeps its own terms, separate from the 
 | Playwright | [dcbcc87](https://github.com/microsoft/playwright/blob/dcbcc870499b8c4f05da35d9a52cc9c930cc5b7a/docs/src/best-practices-js.md) |
 | APG | [58ad827](https://github.com/w3c/aria-practices/tree/58ad8278dcda846ba4c47781a0886cab6392ddad/content/practices) |
 | Airbnb | [8ed1924](https://github.com/airbnb/javascript/blob/8ed19247bef145e3cc41b24a02dd1fe6d9b5e681/README.md) |
-
-## Linked sources
-
-Two larger pages are linked at pinned upstream revisions; each alone exceeds the 400-line PR guideline.
-
-| Source | Pages (MIT and W3C licenses) |
-| --- | --- |
-| Testing Library | [Query priority](https://github.com/testing-library/testing-library-docs/blob/bd2a98494ef62ec1977fbbc562dd630415720184/docs/queries/about.mdx) |
-| ARIA Authoring Practices | [Keyboard interface](https://github.com/w3c/aria-practices/blob/58ad8278dcda846ba4c47781a0886cab6392ddad/content/practices/keyboard-interface/keyboard-interface-practice.html) |
 
 ## Own-words notes
 
