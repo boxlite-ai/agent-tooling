@@ -6,6 +6,8 @@
 # Each staged *.md file the commit adds, modifies or renames is measured before and
 # after; only violations absent from its HEAD version are reported, so existing text
 # never blocks. A renamed file is compared with the path it was renamed from.
+# A copied file under references/ is skipped while its bytes match the SHA-256 in the
+# staged references/sources.json beside it; an edited copy is measured again.
 #
 # Exit 0: nothing added, not a commit, COMMIT_WRITING_CHECK=0, or a merge, cherry-pick
 #         or revert in progress.
@@ -37,9 +39,32 @@ unmeasured() {  # path
   status=2
 }
 
+# Succeeds when staged $1 is a copied third-party file whose bytes match the SHA-256 that
+# the staged references/sources.json beside it records; copies must stay byte-identical.
+verified_copy() {  # staged path
+  local path="$1" prefix relative sources actual
+  [[ "$path" == references/* || "$path" == */references/* ]] || return 1
+  prefix="${path%references/*}"
+  relative="${path##*references/}"
+  sources="$(git -C "$root" show ":${prefix}references/sources.json" 2>/dev/null)" || return 1
+  actual="$(git -C "$root" cat-file blob ":$path" 2>/dev/null \
+    | perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)')" || return 1
+  perl -MJSON::PP -e '
+    my ($relative, $actual, $json) = @ARGV;
+    my $sources = eval { JSON::PP->new->decode($json) } or exit 1;
+    ref $sources eq "HASH" && ref $sources->{files} eq "ARRAY" or exit 1;
+    for my $file (@{ $sources->{files} }) {
+      next unless ref $file eq "HASH" && ($file->{path} // "") eq $relative;
+      exit((($file->{sha256} // "") eq $actual) ? 0 : 1);
+    }
+    exit 1;
+  ' "$relative" "$actual" "$sources"
+}
+
 # Reports what the staged $1 adds over HEAD's $2 (the same path unless renamed).
 report_added() {  # staged path, previous path
   local path="$1" size staged previous staged_report previous_report violation rule count limit excerpt
+  verified_copy "$path" && return
   size="$(git -C "$root" cat-file -s ":$path" 2>/dev/null)" || size=''
   if [[ ! "$size" =~ ^[0-9]+$ ]] || (( size > max_bytes )); then unmeasured "$path"; return; fi
   staged="$(git -C "$root" show ":$path" 2>/dev/null)" || { unmeasured "$path"; return; }

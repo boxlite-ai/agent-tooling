@@ -93,6 +93,42 @@ git -C "$repo" reset -q --hard
 out="$(bash "$check" commit "$scratch" 2>/dev/null)"; rc=$?
 check_eq "a directory outside any repository passes" "$rc" 0
 
+echo "## Recorded copies keep upstream bytes"
+mkdir -p "$repo/skill/references/upstream"
+doc skill/references/upstream/guide.md "$four"
+copy_sha="$(shasum -a 256 "$repo/skill/references/upstream/guide.md" | cut -d ' ' -f 1)"
+sources() {  # sha256 recorded for upstream/guide.md
+  printf '{"files":[{"path":"upstream/guide.md","sha256":"%s"}]}\n' "$1" > "$repo/skill/references/sources.json"
+}
+sources "$copy_sha"
+git -C "$repo" add skill
+run; check_eq "a copy matching its recorded hash is skipped" "$rc:$out" "0:"
+printf '\nAlpha one here. Alpha two here. Alpha three here. Alpha four here.\n' >> "$repo/skill/references/upstream/guide.md"
+git -C "$repo" add skill
+run
+check_eq "an edited copy is measured" \
+  "$rc:$(grep -c '^skill/references/upstream/guide.md: prose 4' <<<"$out")" "1:2"
+git -C "$repo" reset -q --hard
+mkdir -p "$repo/skill/references"
+doc skill/references/notes.md "$four"
+sources "$copy_sha"
+git -C "$repo" add skill
+run; check_eq "an unrecorded file under references is measured" "$rc:$(grep -c '^skill/references/notes.md' <<<"$out")" "1:1"
+git -C "$repo" reset -q --hard
+mkdir -p "$repo/skill/references/upstream"
+doc skill/references/upstream/guide.md "$four"
+printf 'not json\n' > "$repo/skill/references/sources.json"
+git -C "$repo" add skill
+run; check_eq "a malformed sources.json skips nothing" "$rc:$(grep -c '^skill/references/upstream/guide.md' <<<"$out")" "1:1"
+git -C "$repo" reset -q --hard
+mkdir -p "$repo/skill/references/upstream"
+doc skill/references/upstream/guide.md "$four"
+sources "$copy_sha"
+git -C "$repo" add skill/references/upstream/guide.md
+run; check_eq "an unstaged sources.json skips nothing" "$rc:$(grep -c '^skill/references/upstream/guide.md' <<<"$out")" "1:1"
+git -C "$repo" reset -q --hard
+rm -rf "$repo/skill"
+
 echo "## Unmeasurable input fails closed"
 head -c 1048577 /dev/zero | tr '\0' 'a' > "$repo/huge.md"
 git -C "$repo" add huge.md
