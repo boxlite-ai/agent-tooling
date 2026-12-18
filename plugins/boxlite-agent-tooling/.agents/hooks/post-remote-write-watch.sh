@@ -81,12 +81,22 @@ if [[ "$response" =~ $failure_re ]]; then
   exit 0
 fi
 
+# Command substitution drops trailing newlines. Check each path before it
+# can collapse into the name of a different checkout.
+single_checkout_path() {
+  local path extra=''
+  IFS= read -r path || return 1
+  [[ -n "$path" ]] || return 1
+  if IFS= read -r extra || [[ -n "$extra" ]]; then return 1; fi
+  printf '%s' "$path"
+}
+
 # Git, relative launchers and watcher children must see the command checkout.
-command_dir="$(hook_payload_workdir "$payload" "$PWD")" || exit 0
+command_dir="$(hook_payload_workdir "$payload" "$PWD" | single_checkout_path)" || exit 0
 unset CDPATH
 [[ "$command_dir" != - ]] || command_dir=./-
 cd -P -- "$command_dir" 2>/dev/null || exit 0
-repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null | single_checkout_path)" || exit 0
 
 # The stream script and escalation policy live in this tooling tree, never at
 # the consumer's repository root.
@@ -94,8 +104,7 @@ repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 source "$lib_dir/verdict-audit-state.sh" || load_failure "$lib_dir/verdict-audit-state.sh"
 # shellcheck source=../lib/pr-watch-state.sh
 source "$lib_dir/pr-watch-state.sh" || load_failure "$lib_dir/pr-watch-state.sh"
-state_dir="$(git -C "$repo_root" rev-parse --git-path pr-watch 2>/dev/null || echo '')"
-[[ -z "$state_dir" ]] && exit 0
+state_dir="$(git -C "$repo_root" rev-parse --git-path pr-watch 2>/dev/null | single_checkout_path)" || exit 0
 [[ "$state_dir" != /* ]] && state_dir="$repo_root/$state_dir"
 
 guarded_pr_url=""

@@ -182,6 +182,17 @@ for invalid in '""' 'false' '"/bad\u0000dir"' \
   check_eq "invalid workdir $invalid cannot attach to event cwd" "$out" ''
 done
 
+# A raw path and a clean symlink to it must never select the shorter sibling.
+newline_repo="$target"$'\n'
+git init -q -b newline-branch "$newline_repo" || exit 1
+git -C "$newline_repo" remote add origin git@github.com:other/newline.git || exit 1
+ln -s "$newline_repo" "$TMP/root-alias" || exit 1
+for dir in "$newline_repo" "$TMP/root-alias"; do
+  input="$(jq -nc --arg dir "$dir" '{cmd:"gh pr create --draft",workdir:$dir}')"
+  out="$(command_context "$REPO" "$input")" || exit 1
+  check_eq "no attachment for $(printf '%q' "$dir") resolving to a multiline path" "$out" ''
+done
+
 ctx_at() { # repo, command, response
   local repo="$1" cmd="$2" response="$3"
   (cd "$repo" && jq -nc --arg c "$cmd" --arg r "$response" \
