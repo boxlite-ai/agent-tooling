@@ -72,6 +72,68 @@ worker_human_decision() { # live capture -> an accepted decision for this exact 
       and .history_hash==$history)' <<<"$record" >/dev/null
 }
 
+# Only ENOENT means absent. A shell glob cannot distinguish an empty directory from a failed read.
+disclosure_candidates() { # common Git directory, scoped filename -> NUL-delimited paths
+  perl -e '
+    sub present {
+      return 1 if lstat($_[0]);
+      exit 1 unless $!{ENOENT};
+      return 0;
+    }
+    my ($common, $name) = @ARGV;
+    my @dirs = ($common);
+    my $root = "$common/worktrees";
+    if (present($root)) {
+      exit 1 unless -d _;
+      opendir(my $dh, $root) or exit 1;
+      $! = 0;
+      my @entries = readdir($dh);
+      exit 1 if $!;
+      closedir($dh) or exit 1;
+      push @dirs, map { "$root/$_" } grep { $_ ne "." && $_ ne ".." } @entries;
+    }
+    for my $dir (@dirs) {
+      exit 1 unless lstat($dir) && -d _;
+      my $file = "$dir/$name";
+      next unless present($file);
+      exit 1 unless -f _;
+      print "$file\0" or exit 1;
+    }
+  ' "$1" "$2"
+}
+
+# Check every candidate and the producer exit status before allowing any write.
+disclosure_owner() { # host reply, paths on stdin -> exactly one scoped file
+  local candidate request matches selected=''
+  while IFS= read -r -d '' candidate; do
+    request="$(timed_user_prompt_inspect "$candidate")" || return 1
+    matches="$(jq -r --argjson reply "$1" '
+      def hex($n): type=="string" and length==$n and (test("[^0-9a-f]") | not);
+      .spec.binding as $b | (($reply.session|length)-4) as $width |
+      if .spec.prefix=="design-disclosure:" and $b.session==$reply.session and
+        ($b|keys)==["head","host","profile","review","role","session","snapshot","tree"] and
+        ($b.host | IN("codex","claude")) and ($b.role | IN("auditor","advisor","referee")) and
+        all($b.head,$b.tree; hex($width)) and all($b.snapshot,$b.review,$b.profile; hex(64))
+      then .id==$reply.id and $b.host==$reply.host
+      else error("invalid disclosure record") end
+    ' <<<"$request")" || return 1
+    [[ "$matches" != false ]] || continue
+    [[ "$matches" == true ]] || return 1
+    [[ -z "$selected" ]] || return 1
+    selected="$candidate"
+  done
+  [[ -n "$selected" ]] || return 1
+  printf '%s' "$selected"
+}
+
+disclosure_reply() { # submitting checkout, scoped filename, host reply
+  local common selected id
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
+  selected="$(disclosure_candidates "$common" "$2" | disclosure_owner "$3")" || return 1
+  id="$(jq -er .id <<<"$3")" || return 1
+  timed_user_prompt prompt-reply "$selected" "$id" "$(jq -er .line <<<"$3")"
+}
+
 # Requests, host replies and one-use grants share the clone-wide design transaction.
 worker_disclosure() {
   local directory input session path request spec id
@@ -86,10 +148,7 @@ worker_disclosure() {
   [[ "$session" =~ ^git-[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 1
   path="$directory/agent-tooling-design-disclosure-$session.json"
   if [[ "$1" == disclosure-reply ]]; then
-    request="$(timed_user_prompt_read "$path")" || return 1
-    id="$(jq -er --argjson reply "$input" 'select(.spec.prefix=="design-disclosure:" and .id==$reply.id
-      and .spec.binding.session==$reply.session and .spec.binding.host==$reply.host) | .id' <<<"$request")" || return 1
-    timed_user_prompt prompt-reply "$path" "$id" "$(jq -er .line <<<"$input")"
+    disclosure_reply "$2" "${path##*/}" "$input"
     return
   fi
   spec="$(jq -ce '{binding:.,prefix:"design-disclosure:",fallback:"keep-private"}' <<<"$input")" || return 1

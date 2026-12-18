@@ -66,7 +66,13 @@ if mode == "hang" and os.name != "nt":
 
 
 call(1, "initialize", {})
-call(2, "tools/call", {"name": "research_list", "arguments": {}})
+inventory = call(2, "tools/call", {"name": "research_list", "arguments": {}})
+if mode == "evidence":
+    records = json.loads(inventory["content"][0]["text"])
+    if records:
+        record = call(5, "tools/call", {"name": "research_read", "arguments": {"id": 0}})
+        records[0] = json.loads(record["content"][0]["text"])
+    (directory / "evidence.json").write_text(json.dumps(records))
 if mode == "hang":
     (directory / "ready").write_text("ready")
     time.sleep(120)
