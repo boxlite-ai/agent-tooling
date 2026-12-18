@@ -51,6 +51,18 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Inspect PR watch delivery | [Watcher lifecycle](.agents/watch/consumer-lifecycle.md#producer-and-delivery-contracts) |
 | Maintain installation or check API changes | [Installation runtime](scripts/README.md#installation-runtime) and [API compatibility](scripts/api-compatibility.md#api-compatibility) |
 
+### Remote write checkout
+
+The PR watcher resolves the branch, origin and event log from the directory where the shell tool ran.
+For example, opening a PR from checkout B uses B’s journal even when the hook starts in checkout A.
+
+The [directory parser](.agents/lib/hook-host.sh) uses the first non-null field in `tool_input.workdir`, `tool_input.cwd` and `cwd`.
+If all three are absent or null, the hook uses its working directory.
+An invalid field, inaccessible directory or path outside a Git worktree stops attachment.
+
+The tool directory, Git root and journal directory must each fit on one line.
+The hook skips multiline paths because shell command substitution can strip a trailing newline and select a different checkout.
+
 ### Commit/push attempts
 
 PreToolUse reads `tool_input.command` or `tool_input.cmd` and checks the first matching Git operation in the current worktree.
