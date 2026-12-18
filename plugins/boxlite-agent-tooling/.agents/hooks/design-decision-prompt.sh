@@ -34,8 +34,6 @@ if [[ "$prefix" == design-disclosure: ]]; then
     design_doc_transaction "$repo" disclosure-reply "$repo" >/dev/null 2>&1 || say 'disclosure reply did not match a pending request'
   say 'disclosure decision recorded'
 fi
-state="$repo/.agents/state/design-decision-request.json"
-[[ -e "$state" || -L "$state" ]] || say 'no research decision is pending; nothing recorded'
 answer="$(jq -nc --argjson payload "$payload" --arg id "$id" --arg line "$line" \
   '{payload:$payload,id:$id,line:$line}' | design_doc_transaction "$repo" human-reply "$repo" 2>&1)" \
   || say "${answer:-the pending design changed}; nothing recorded"
