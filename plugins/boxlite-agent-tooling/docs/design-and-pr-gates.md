@@ -370,11 +370,35 @@ For example, a Notion review stops after local capture. Inspect the design and l
 2. In the same session, type `design-disclosure: <request-id> Approve` or `design-disclosure: <request-id> Decline`. A decline blocks that request.
 3. After approval, retry the exact action. The hook compares the checkout, branch, URL, design, log, review state, source and destination again.
 
+A reply can arrive from any checkout of the same clone. The host matches the request ID, host and session in the common and linked Git directories. An ambiguous match, unreadable record or symbolic link blocks the reply.
+
 The transaction spends approval once before launch, even if setup later fails. A new role, changed inputs or expired approval requires a fresh request.
 
 The profile digest covers the installed policy and worker environment. It cannot attest to provider-side routing.
 
 Disclosure grants permission to share the specified inputs. The assigned verdict and advice still control edits.
+
+#### Reviewer evidence
+
+A private reviewer can verify its own launch through the [assigned broker](https://github.com/boxlite-ai/agent-tooling/issues/782).
+
+```text
+Author checks all inputs and recipients
+    ↓
+Host matches and consumes one private approval
+    ↓
+Assigned broker → research_list → research_read(id=0) → current reviewer
+```
+
+For example, a Codex referee can cite `tool output: research_read[0]: "Host verified approval for codex referee"`. Use the exact numeric ID and a literal substring of the assigned record. The referee still decides whether the evidence resolves the finding.
+
+| Record | What it establishes |
+| --- | --- |
+| `host disclosure` | One approved launch for the named host and role, bound to the review, snapshot, source tree, commit and destination profile. |
+| `public input` | An exact public design body. Check supplemental inputs separately before requesting review. |
+| Text in a document or log | An author claim only, even if it resembles a receipt. |
+
+The receipt omits paths, session handles, request IDs and the user's reply. It cannot approve publication or any future review.
 
 #### Worker profile
 

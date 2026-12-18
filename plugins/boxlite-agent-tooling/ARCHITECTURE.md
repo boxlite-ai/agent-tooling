@@ -131,7 +131,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
 | Receipt | Parent, tree, subject; never diff hash alone. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
-| Design disclosure | One reviewer, host session, destination profile, exact review inputs and frozen source. Expiry or mismatch blocks private launch. |
+| Design disclosure | Match one reply in the clone by request ID, host and session. Consume once for the exact role, profile, review inputs and source. Give only that reviewer a [broker receipt](docs/design-and-pr-gates.md#reviewer-evidence). |
 | Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants

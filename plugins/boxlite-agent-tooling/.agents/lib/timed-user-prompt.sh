@@ -45,13 +45,16 @@ timed_user_prompt_read() { # path -> current-format JSON, without changing state
     printf 'timed-user-prompt: cannot read request at %s\n' "$1" >&2
     return 2
   }
-  jq -ce 'select(type == "object" and .version == 2)' <<<"${snapshot#*$'\n'}" || {
+  jq -ces 'select(length == 1) | .[0] | select(type == "object" and .version == 2)' <<<"${snapshot#*$'\n'}" || {
     printf 'timed-user-prompt: unsupported request at %s; resolve it before continuing\n' "$1" >&2
     return 2
   }
 }
 
-_timed_user_prompt_transition() { # same arguments as the facade; lock already held
+# Check the full record without publishing a transition. A later reply rechecks it under lock.
+timed_user_prompt_inspect() { _timed_user_prompt_transition inspect "$1" ""; }
+
+_timed_user_prompt_transition() { # the facade holds the lock for writes
   local operation="$1" path="$2" argument="$3" response="${4:-}" record=null now nonce next archive library
   library="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || return 2
   now="$(date -u +%s)" || return 2
@@ -85,7 +88,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
     def valid:
       type == "object" and .version == 2 and (.spec | spec)
       and (keys == ["accepted_at","created_at","deadline","fallback_delivered","id","response","spec","status","version"])
-      and (.id | type == "string" and test("^[0-9a-f]{32}$"))
+      and (.id | type == "string" and test("\\A[0-9a-f]{32}\\z"))
       and (.created_at | integer) and .deadline == .created_at + 300
       and (.status | IN("pending","accepted","expired","consumed","declined"))
       and (.fallback_delivered | type == "boolean");
@@ -114,6 +117,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
         {version:2,id:$id,spec:$spec,created_at:$now,deadline:($now+300),
          accepted_at:null,status:"pending",response:"",fallback_delivered:false}
       else . end
+    elif $op == "inspect" then .
     elif . == null or .id != $arg then error("unknown or superseded confirmation")
     elif $op == "renew" then
       if (.status | IN("expired","declined") | not)
@@ -141,6 +145,10 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
     elif $op == "status" then .
     else error("unknown confirmation operation") end
   ' <<<"$record")" || return 2
+  if [[ "$operation" == inspect ]]; then
+    printf '%s\n' "$next"
+    return
+  fi
   if [[ "$operation" == renew ]]; then
     # Preserve the old attempt before publishing its successor, under the same lock.
     archive="$path.expired-$argument.json"
