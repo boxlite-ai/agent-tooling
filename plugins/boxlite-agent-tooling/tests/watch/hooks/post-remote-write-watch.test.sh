@@ -147,6 +147,41 @@ ctx_via() {  # tooling-root, command, response
 }
 ctx() { ctx_via "$SHORT_ROOT" "$@"; }
 
+echo
+echo "## Command checkout"
+target="$TMP/command repo"
+git init -q -b target-branch "$target"
+git -C "$target" remote add origin git@github.com:other/target.git
+mkdir "$target/nested"
+target_url=https://github.com/other/target/pull/57
+printf -v target_log '%q' "$(cd "$target" && pwd -P)/.git/pr-watch/$(pr_watch_branch_key target-branch).jsonl"
+
+command_context() {  # event cwd, tool input JSON
+  jq -nc --arg cwd "$1" --argjson input "$2" --arg url "$target_url" \
+    '{cwd:$cwd,tool_input:$input,tool_response:{exit_code:0,output:$url}}' \
+    | STUB_PR_NUMBER='' "$SHORT_ROOT/.agents/hooks/post-remote-write-watch.sh" \
+    | jq -r '.hookSpecificOutput.additionalContext'
+}
+
+check_target() {
+  check_contains "$1 selects the command branch" "$2" "on 'target-branch'"
+  check_contains "$1 uses the command origin" "$2" "$target_url"
+  check_contains "$1 attaches the command journal" "$2" "$target_log"
+}
+input="$(jq -nc --arg dir "$target/nested" --arg other "$REPO" \
+  '{cmd:"gh pr create --draft",workdir:$dir,cwd:$other}')"
+check_target 'PR workdir' "$(command_context "$REPO" "$input")"
+input="$(jq -nc --arg dir "$target" '{command:"git push",cwd:$dir}')"
+check_target 'push tool cwd' "$(command_context "$REPO" "$input")"
+check_target 'push event cwd' "$(command_context "$target" '{"command":"git push"}')"
+
+for invalid in '""' 'false' '"/bad\u0000dir"' \
+  "$(jq -Rn --arg dir "$TMP/missing" '$dir')" "$(jq -Rn --arg dir "$TMP" '$dir')"; do
+  input="$(jq -nc --argjson dir "$invalid" '{command:"git push",workdir:$dir}')"
+  out="$(command_context "$REPO" "$input")" || exit 1
+  check_eq "invalid workdir $invalid cannot attach to event cwd" "$out" ''
+done
+
 ctx_at() { # repo, command, response
   local repo="$1" cmd="$2" response="$3"
   (cd "$repo" && jq -nc --arg c "$cmd" --arg r "$response" \

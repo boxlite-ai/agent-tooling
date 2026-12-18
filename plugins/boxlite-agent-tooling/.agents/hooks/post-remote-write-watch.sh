@@ -81,13 +81,13 @@ if [[ "$response" =~ $failure_re ]]; then
   exit 0
 fi
 
-if [[ "$remote_write_kind" == gh_pr_file ]]; then
-  command_dir="$(hook_payload_workdir "$payload" "$PWD")" || exit 0
-  cd -- "$command_dir" 2>/dev/null || exit 0
-  repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-else
-  repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-fi
+# Git, relative launchers and watcher children must see the command checkout.
+command_dir="$(hook_payload_workdir "$payload" "$PWD")" || exit 0
+unset CDPATH
+[[ "$command_dir" != - ]] || command_dir=./-
+cd -P -- "$command_dir" 2>/dev/null || exit 0
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+
 # The stream script and escalation policy live in this tooling tree, never at
 # the consumer's repository root.
 # shellcheck source=../lib/verdict-audit-state.sh
