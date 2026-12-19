@@ -149,7 +149,9 @@ Monotonic fixed-preview growth supports logarithmic selection; byte/UTF-8 behavi
 
 ### Stop gate to verdict check
 
-After TL;DR, structure, confirmation, and pending-work checks, `.agents/hooks/stop-gate.sh` executes `.agents/hooks/audit/preflight-verdict-check.sh` with unchanged payload, preserving output/status/signals; missing dependencies deny.
+A [single JSON object](../../../docs/writing-checks.md#mandatory-summary) skips the summary and prose structure checks. Open findings, confirmations and pending work still apply.
+
+The Stop hook executes `.agents/hooks/audit/preflight-verdict-check.sh` with the unchanged payload, preserving output, status and signals. Missing dependencies block the hook.
 
 ## Incomplete evidence
 

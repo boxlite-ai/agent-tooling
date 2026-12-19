@@ -73,7 +73,7 @@ bash /path/to/plugin/scripts/gh-write.sh release create --notes-file ./notes.md 
 
 ## Mandatory summary
 
-`.agents/lib/concise-writing.sh` validates the opening TL;DR for replies over 80 words; [writing skill](../.agents/skills/boxlite-writing/SKILL.md) owns prose rules.
+`.agents/lib/concise-writing.sh` validates the opening TL;DR for prose replies over 80 words. The [writing skill](../.agents/skills/boxlite-writing/SKILL.md) owns the prose rules.
 
 | Check | Contract |
 | --- | --- |
@@ -84,7 +84,11 @@ bash /path/to/plugin/scripts/gh-write.sh release create --notes-file ./notes.md 
 | Stop continuation | Check only when `stop_hook_active` is false; one correction maximum, then continue other gates. |
 | Missing/empty text | Missing uses bounded transcript; unreadable/truncated denies even on continuation; explicit empty never replays prior text. |
 
-Internal instructions/tool payloads need no summary; Stop does not shorten prose or judge form choice and cannot retract streamed commentary.
+Stop skips the summary and structure checks when the entire reply is one JSON object. For example, `{"result":"One. Two. Three. Four. End"}` can go directly to a caller that expects an object. Both a supplied reply and the last reply recovered from a transcript use this rule.
+
+Surrounding JSON whitespace is fine. Arrays, scalar values, malformed JSON, multiple objects, fenced examples and objects with surrounding prose still get the writing checks. The reader uses `JSON::PP` with its normal depth limit and distinguishes a literal NUL from a valid `\u0000` escape.
+
+Ledger reminders still apply. Stop keeps the original payload for confirmations, pending work and verdict checks. It cannot retract streamed commentary.
 
 ## Structure limits
 
@@ -95,7 +99,7 @@ Internal instructions/tool payloads need no summary; Stop does not shorten prose
 | Limits | ≤3 sentences per prose block or list item; ≤25 words per sentence; lists of 2–7 items, sub-lists of 2–3, at most 3 levels; tables of 2–5 columns. |
 | Splitting | Perl 5.22+ `\b{sb}` (UAX #29) after masking code spans, URLs, link targets, and abbreviations; a forced break before `#`, a digit, or inline code after terminal punctuation. |
 | Skipped | Fences, HTML comments, headings, table cells, blockquotes; the TL;DR and Chinese/Japanese sentences skip the word limit. |
-| Scope | Stop replies of any length, every inspected GitHub body, and staged Markdown at commit time (below); design registration checks only the summary. |
+| Scope | [Stop prose](#mandatory-summary) of any length, inspected GitHub bodies and staged Markdown. Design registration checks only the summary. |
 | Correction | One message lists up to five violations and counts the rest; Stop names the skill once; a checker failure fails closed, and Stop exits 2. |
 | Bounds | Whitespace and long punctuation runs collapse before splitting, so parsing stays linear. |
 
