@@ -2,9 +2,9 @@
 # Tests for .agents/hooks/stop-gate.sh, the Stop hook that checks the final reply's
 # TL;DR before preflight-verdict-check.sh judges the turn.
 #
-#   - a nonempty reply over 80 words, no TL;DR  -> one correction on the initial Stop
-#   - a reply of any length over a structure     -> one correction on the initial Stop
-#     limit
+#   - one JSON object                          -> skip the two writing checks
+#   - a prose reply over 80 words, no TL;DR     -> one correction on the initial Stop
+#   - prose over a structure limit              -> one correction on the initial Stop
 #   - anything else, long TL;DR-led replies     -> the verdict check's own output, exit
 #     included                                     status and stderr, unchanged
 # Each case builds a throwaway git repo with a fake transcript, runs the gate there
@@ -157,6 +157,68 @@ check_writing_continuations() {
     rm -rf "$R"
   done
 }
+append_reply_record() {  # repo host Stop payload
+  jq -c --arg host "$2" '
+    .last_assistant_message as $m |
+    if $host == "claude" then {type:"assistant",message:{content:[{type:"text",text:$m}]}}
+    else {type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+      content:[{type:"output_text",text:$m}]}} end' <<<"$3" >> "$1/transcript.jsonl"
+}
+
+check_json_replies() {
+  local summary_prefix='' host source S R payload out short long text head branch
+  short="$(jq -nc '{note:"One. Two. Three. Four. 終",items:[{value:([0]|implode)}]}')"
+  for host in claude codex; do
+    for source in supplied transcript; do
+      S="json-$host-$source"; R="$(new_repo "$S")"
+      payload="$(stop_payload "$R" "$S" false "$short" |
+        jq '.last_assistant_message |= sub("\\\\u0000"; ([0] | implode))')"
+      if [[ "$source" == transcript ]]; then
+        append_reply_record "$R" "$host" "$payload"
+        payload="$(jq 'del(.last_assistant_message)' <<<"$payload")"
+      fi
+      out="$(run_in_repo "$R" "$HOOK" NO "$host" "$payload")"
+      check_contains "$host $source: a literal NUL stays on the writing path" "$out" 'Structure limits broken'
+
+      payload="$(stop_payload "$R" "$S" false $' \t\n'"$short"$'\r\n')"
+      append_reply_record "$R" "$host" "$payload"
+      if [[ "$source" == transcript ]]; then
+        payload="$(jq 'del(.last_assistant_message)' <<<"$payload")"
+      fi
+      out="$(run_in_repo "$R" "$HOOK" NO "$host" "$payload")"
+      check_eq "$host $source: an object with an escaped NUL reaches classification" \
+        "$(classifier_ran "$R"):$(decision_of "$out")" yes:allow
+      rm -rf "$R"
+    done
+
+    S="json-mixed-$host"; R="$(new_repo "$S")"
+    for text in "[$short]" '"One. Two. Three. Four. End"' "$short $short" "$short and prose" \
+        "$short," '{"note":"One. Two. Three. Four. End","n":NaN}' '{"note":"One. Two. Three. Four. End","n":01}' \
+        'One. Two. Three. Four. Five.'$'\n\n''```json'$'\n'"$short"$'\n''```'; do
+      out="$(gate_stop "$R" "$S" false "$text" NO "$host")"
+      jq -e '.decision == "block" and (.reason | test("TL;DR|Structure limits broken"))' <<<"$out" >/dev/null
+      check_rc "$host: non-object or malformed reply gets a writing correction" "$?" "text=$text out=$out"
+    done
+    mkdir -p "$R/.agents/state"
+    head="$(git -C "$R" rev-parse HEAD)"
+    branch="$(git -C "$R" branch --show-current)"
+    jq -nc --arg head "$head" --arg branch "$branch" \
+      '{gate:"commit",branch:$branch,head:$head,attempt_id:"a1",findings:[{id:"F1",severity:"high"}]}' \
+      > "$R/.agents/state/audit-ledger.jsonl"
+    long="$(jq -nc --arg label "commit@${head:0:7}:F1" '{note:("word " * 90),open:[$label]}')"
+    append_tool_call "$R"
+    append_assistant "$R" "$long"
+    out="$(TEST_AUDIT_VERDICT=FAIL gate_stop "$R" "$S" false "$long" YES "$host")"
+    audit_ran "$R" && [[ "$(decision_of "$out")" == block && "$out" != *'TL;DR'* && "$out" != *'Structure limits broken'* ]]
+    check_rc "$host: a long object listing its open finding reaches the failing audit" "$?" "out=$out"
+    rm -rf "$R"
+  done
+}
+
+if [[ "${1:-}" == json-replies ]]; then
+  check_json_replies
+  assert_result
+fi
 if [[ "${1:-}" == writing-continuations ]]; then
   check_writing_continuations
   assert_result
@@ -239,6 +301,7 @@ check_rc "a user's override on a dense reply ends without a shortening request" 
 rm -rf "$R"
 
 check_writing_continuations
+check_json_replies
 
 # Harness text over 80 words is allowed without a judgment, but it still needs a TL;DR.
 S="harness"; R="$(new_repo "$S")"
