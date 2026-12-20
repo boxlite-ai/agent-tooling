@@ -167,11 +167,18 @@ _pr_review_exclusive_head() { # repository, PR number, SHA; 0 unique, 1 shared, 
   _pr_review_error "too many pull requests associated with $1@$3"
 }
 
-_pr_review_prompt() { # repository, PR number, SHA, eligible reviewers, existing prompt, result, tooling root
-  local body previous id review_question
+_pr_review_prompt() { # repository, PR number, SHA, PR state, existing prompt, result, tooling root
+  local body previous id review_question eligibility
+  eligibility="$(jq -r '
+    if .author_type == "Bot" then
+      if .org == "" then "This repository requires a human PR author to acknowledge the diff."
+      else "A human member of \(.org) can acknowledge this bot-authored PR." end
+    elif .org == "" then "Only @\(.author) can acknowledge this PR."
+    else "@\(.author) or a human member of \(.org) can acknowledge this PR." end
+  ' <<<"$4")" || return 2
   review_question="$(user_question render "$7" pr/pr-review-question)" || return 2
   body="$(user_question render "$7" pr/pr-author-review \
-    "result=$6" "author=$4" "sha=$3" "review_question=$review_question")" || return 2
+    "result=$6" "eligibility=$eligibility" "sha=$3" "review_question=$review_question")" || return 2
   github_writing_check_privacy "$body" >&2 || return 2
   concise_writing_check_summary "$body" >&2 || return 2
   # The comment identity is protocol metadata, independent of editable wording.
@@ -189,7 +196,7 @@ _pr_review_prompt() { # repository, PR number, SHA, eligible reviewers, existing
 }
 
 pr_author_review_run() { # trusted GitHub event file, tooling root
-  local identity kind repo number state latest sha reviewers org members comments ack notice live
+  local identity kind repo number state latest sha org members comments ack notice live
   local attempt verdict result unique_rc
   [[ -n "$1" && -f "$1" && -r "$1" ]] || {
     _pr_review_error "cannot read event file ${1:-<none>}"; return 2;
@@ -216,14 +223,6 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
     [[ "$(jq -r .state <<<"$state")" == open ]] || return 0
     sha="$(jq -r .sha <<<"$state")"
     org="$(jq -r .org <<<"$state")"
-    reviewers="@$(jq -r .author <<<"$state")"
-    if [[ -n "$org" ]]; then
-      if [[ "$(jq -r .author_type <<<"$state")" == Bot ]]; then
-        reviewers="A human member of $org"
-      else
-        reviewers+=" or a human member of $org"
-      fi
-    fi
     # Revoke any previous success before reads that might fail or reveal a deleted comment.
     _pr_review_status "$repo" "$number" "$sha" pending "Awaiting review acknowledgment for this commit" || {
       _pr_review_error "could not publish pending status on $repo@$sha"; return 2;
@@ -265,7 +264,7 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
         _pr_review_error "could not convert $repo#$number to draft"; return 2;
       }
     fi
-    _pr_review_prompt "$repo" "$number" "$sha" "$reviewers" "$notice" "$result" "$2" || {
+    _pr_review_prompt "$repo" "$number" "$sha" "$state" "$notice" "$result" "$2" || {
       _pr_review_error "could not update review instructions for $repo#$number"; return 2;
     }
     if [[ "$verdict" == success ]]; then

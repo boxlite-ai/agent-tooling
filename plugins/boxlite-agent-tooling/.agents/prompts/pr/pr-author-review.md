@@ -1,7 +1,7 @@
 ---
 name: pr-author-review
 used-by: .agents/lib/pr-author-review.sh
-placeholders: result, author, sha, review_question
+placeholders: result, eligibility, sha, review_question
 description: GitHub author-review comment for the current PR head.
 ---
 
@@ -13,7 +13,7 @@ Review and acknowledge the current diff and description before requesting review
 
 {{result}}
 
-{{author}} can post the acknowledgment after answering this review question.
+{{eligibility}}
 
 {{review_question}}
 

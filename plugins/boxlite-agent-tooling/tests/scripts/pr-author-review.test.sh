@@ -341,6 +341,10 @@ acknowledge
 edit_json "$TEST_DIR/pr.json" '.user.type = "Bot"'
 run_gate
 report "a bot PR is not silently exempted" pending
+bot_author_prompt() {
+  pending && jq -se 'any(.[]; (.body.body // "") | contains("requires a human PR author"))' "$TEST_DIR/calls" >/dev/null
+}
+report "author-only instructions do not invite a bot to acknowledge" bot_author_prompt
 
 member_comment() {
   reset_case
@@ -592,14 +596,15 @@ name: fixture
 
 Review the current diff.
 
-Fixture author {{author}} at {{sha}}: {{result}}
+Fixture at {{sha}}: {{result}} {{eligibility}}
 {{review_question}}
 PROMPT
 printf 'First review question\n' > "$fixture_plugin/.agents/prompts/pr/pr-review-question.md"
 prompt_contains_fixture() {
   pending && jq -se --arg sha "$HEAD_SHA" --arg question "$expected_question" '
     any(.[]; .method == "POST" and (.endpoint | endswith("/comments")) and
-      (.body.body | contains("Fixture author @author at " + $sha)) and
+      (.body.body | contains("Fixture at " + $sha)) and
+      (.body.body | contains("Only @author can acknowledge this PR.")) and
       (.body.body | contains($question)) and
       (.body.body | contains("name: fixture") | not))' "$TEST_DIR/calls" >/dev/null
 }
