@@ -87,6 +87,9 @@ See [design operations](docs/design-and-pr-gates.md#design-operations), [accepte
 
 Forks follow the same flow; body edits retain SHA acknowledgment; description quality and maintainer approval remain separate.
 
+This repository requires the human PR author. Other repositories can [opt into organization member acknowledgments](docs/design-and-pr-gates.md#author-review-acknowledgment).
+For example, a member can acknowledge a Dependabot PR when the base workflow enables delegation.
+
 Local `reviewed:` acknowledgment uses the distinct [timed-confirmation flow](docs/timed-confirmations.md#timed-confirmations).
 
 ### Example PR description
