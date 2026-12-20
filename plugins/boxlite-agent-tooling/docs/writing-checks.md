@@ -93,6 +93,7 @@ Internal instructions/tool payloads need no summary; Stop does not shorten prose
 | Check | Contract |
 | --- | --- |
 | Limits | ≤3 sentences per prose block or list item; ≤25 words per sentence; lists of 2–7 items, sub-lists of 2–3, at most 3 levels; tables of 2–5 columns. |
+| List boundaries | As in [CommonMark lists](https://spec.commonmark.org/0.31.2/#lists), a new bullet character (`-`, `+`, `*`) or ordered delimiter (`.`, `)`) starts a new list at that level, so numbered steps followed by bullets count as two lists ([#473](https://github.com/boxlite-ai/agent-tooling/issues/473), [#652](https://github.com/boxlite-ai/agent-tooling/issues/652)). |
 | Splitting | Perl 5.22+ `\b{sb}` (UAX #29) after masking code spans, URLs, link targets, and abbreviations; a forced break before `#`, a digit, or inline code after terminal punctuation. |
 | Skipped | Fences, HTML comments, headings, table cells, blockquotes; the TL;DR and Chinese/Japanese sentences skip the word limit. |
 | Scope | Stop replies of any length, every inspected GitHub body, and staged Markdown at commit time (below); design registration checks only the summary. |
