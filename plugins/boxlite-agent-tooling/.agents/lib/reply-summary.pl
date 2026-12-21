@@ -52,7 +52,15 @@ my $non_latin = qr/(?!\p{Script=Latin}|\x{2139})\p{L}/;
 # attribute, comment, link title or angle-bracket destination ends that field.
 sub scan_markup {
   my ($text, $m) = @_;
-  while ($text =~ m{(<!--|-->|\\[[:punct:]]|<[/]?[a-zA-Z][\w-]*:?|\]\(|[<()="'\s>])}g) {
+  while (1) {
+    if (($m->{end} // '') eq '-->') {
+      # A tag name or an escape inside a comment cannot consume its closer.
+      my $close = index($text, '-->', pos($text) // 0);
+      return if $close < 0;
+      pos($text) = $close + 3;
+      %$m = ();
+    }
+    last unless $text =~ m{(<!--|\\[[:punct:]]|<[/]?[a-zA-Z][\w-]*:?|\]\(|[<()="'\s>])}g;
     my $t = $1;
     if ($m->{end}) {
       delete $m->{end} if $t eq $m->{end};
@@ -150,12 +158,12 @@ sub has_untranslated_prose {
   return 1 if $kind eq 'title';
   my @lines = split /\r\n?|\n/, $text;
   my ($fence, $pending, $table_depth) = ('', 0, undef);
-  my ($container, $needs_quote);
+  my ($container, $needs_quote, $comment);
   my $item_prefix;
   my %markup;
   for my $i (0 .. $#lines) {
     my $line = $lines[$i];
-    if (length $fence) {
+    if (length($fence) || $comment) {
       my $body = continuation($line, $container);
       if (defined $body) {
         $line = $body;
@@ -164,7 +172,14 @@ sub has_untranslated_prose {
       } else {
         return 1 if $pending;
         $fence = '';
+        $comment = 0;
+        %markup = ();
       }
+    }
+    if ($comment) {
+      return 1 if has_untranslated_inline($line, \%markup);
+      $comment = ($markup{end} // '') eq '-->';
+      next;
     }
     if (length $fence) {
       # Only a matching closer clears a finding inside the example.
@@ -176,7 +191,7 @@ sub has_untranslated_prose {
       next;
     }
     my ($row, $depth, $list, $prefix) = block_line($line);
-    # A fence can start on a continuation line of the current list item.
+    # Block comments and fences share the surrounding list or quote.
     if ($list) {
       $item_prefix = $prefix;
     } elsif ($item_prefix && $line =~ /\S/) {
@@ -186,12 +201,19 @@ sub has_untranslated_prose {
         undef $item_prefix;
       }
     }
-    if ($row =~ /^ {0,3}(`{3,}+(?=[^`]*$)|~{3,})/) {
-      ($fence, $table_depth) = ($1, undef);
+    if ($row =~ /^ {0,3}(<!--|`{3,}+(?=[^`]*$)|~{3,})/) {
+      my $opener = $1;
+      undef $table_depth;
       %markup = ();
       $container = $prefix;
       $needs_quote = grep { !$_ } @$prefix;
-      return 1 if $line =~ $non_latin;
+      if ($opener eq '<!--') {
+        return 1 if has_untranslated_inline($row, \%markup);
+        $comment = ($markup{end} // '') eq '-->';
+      } else {
+        $fence = $opener;
+        return 1 if $line =~ $non_latin;
+      }
       next;
     }
     # GFM section 4.10 allows short rows without pipes until a blank or a new block.
@@ -207,6 +229,7 @@ sub has_untranslated_prose {
       %markup = () if defined $table_depth || $row !~ /\S/;
       return 1 if has_untranslated_inline($part, \%markup);
     }
+    %markup = () if defined $table_depth;
   }
   return $pending;
 }

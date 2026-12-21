@@ -209,6 +209,58 @@ check 'link destinations cannot open a span' "gh issue comment 7 --body '[one](x
 check 'code span in a link label' "gh issue comment 7 --body '[Try \`例\`](example)'" allow
 check 'wrapped comment delimiters' "gh issue comment 7 --body 'Check <!--
 \` -->中文<!-- \` -->.'" deny 'English'
+for key in command cmd; do
+  check "blank in a block comment ($key)" "gh issue comment 7 --body '<!--
+
+\` -->中文<!-- \` -->'" deny 'English' "$key"
+  check "fence inside a block comment ($key)" "gh issue comment 7 --body '<!--
+~~~
+-->
+中文
+<!--
+~~~
+-->'" deny 'English' "$key"
+  check "table inside a block comment ($key)" "gh issue comment 7 --body '<!--
+Left | Right
+--- | ---
+\` -->中文<!-- \` -->'" deny 'English' "$key"
+  check "comment opening before a table ($key)" "gh issue comment 7 --body '<!-- Left | Right
+--- | ---
+~~~
+-->
+中文
+<!--
+~~~
+-->'" deny 'English' "$key"
+  check "adjacent tag and comment closure ($key)" "gh issue comment 7 --body '<!-- <sample-->
+
+Use \`示例\`.'" allow '' "$key"
+  check "backslash before comment closure ($key)" "gh issue comment 7 --body '<!-- \\-->
+
+Use \`示例\`.'" allow '' "$key"
+  check "prose after a tight comment closure ($key)" "gh issue comment 7 --body '<!-- <sample-->
+
+Use \`示例\`. 中文'" deny 'English' "$key"
+  check "example after a block comment ($key)" "gh issue comment 7 --body '<!--
+
+~~~
+-->
+Use \`示例\`.'" allow '' "$key"
+  check "comment as first text of a list item ($key)" "gh issue comment 7 --body '- <!-- note -->
+  ~~~
+- 中文
+  ~~~
+- End'" deny 'English' "$key"
+  check "fence after a comment stays within its item ($key)" "gh issue comment 7 --body '1. <!-- note -->
+   ~~~
+   中文
+   ~~~
+2. End'" allow '' "$key"
+  check "comment in the last cell stays in the row ($key)" "gh issue comment 7 --body 'A | B | C
+--- | --- | ---
+A | B | <!--
+--> \` | 中文 | \`'" deny 'English' "$key"
+done
 check 'wrapped tag delimiters' "gh issue comment 7 --body 'Check <i
 title=\"\`\">中文</i> <i title=\"\`\">OK</i>.'" deny 'English'
 check 'wrapped link destinations' "gh issue comment 7 --body '[one](

@@ -25,6 +25,8 @@ Titles are plain text. For a literal in an English body, write “The parser pre
 
 Keep fences within one list item or quote. Backticks in comments, HTML attributes and link destinations cannot start inline examples.
 
+An HTML comment stays open across blank lines, table delimiters and apparent fences. The checker also reads prose following its closing delimiter.
+
 Use simple markup for literals. The checker handles these common forms, and authors verify the rendered result for nested Markdown.
 
 For unclosed examples, the hook checks the text as prose. It asks for a correction and leaves the original bytes intact.
