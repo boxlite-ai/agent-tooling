@@ -39,6 +39,18 @@ github_writing_check_privacy() { # literal published text; no transcript access
   return 1
 }
 
+github_writing_check_text() { # literal published text [title]
+  local status=0
+  github_writing_check_privacy "$1" || return 1
+  printf '%s' "$1" | _reply_summary_measure github-prose "${2:-body}" 2>/dev/null || status=$?
+  case "$status" in
+    0) return 0 ;;
+    11) printf 'Write GitHub titles and prose in English. Translate the text and keep literal examples in code.' ;;
+    *) printf 'GitHub language check failed. Nothing was authorized.' ;;
+  esac
+  return 1
+}
+
 github_writing_check_body() { # body [comment]
   local body="$1" kind="${2-}" summary_error="" structure_error=""
   if [[ "$body" != *[![:space:]]* ]]; then
@@ -46,7 +58,7 @@ github_writing_check_body() { # body [comment]
     return 1
   fi
   # No length limit: GitHub enforces its own, and these checks stay linear.
-  github_writing_check_privacy "$body" || return 1
+  github_writing_check_text "$body" || return 1
   # Complete artifacts need room for evidence, so no total word cap applies. The PR
   # gate appends the shared skill reminder to every writing denial. Short comments
   # need no summary; documents keep theirs. Structure limits apply to every body, and
@@ -260,7 +272,7 @@ _github_writing_api() { # literal-argv(0|1), api argv
     github_writing_check_body "$value" "$kind" || return 1
   done
   for value in ${titles[@]+"${titles[@]}"}; do
-    github_writing_check_privacy "$value" || return 1
+    github_writing_check_text "$value" title || return 1
   done
 }
 
@@ -310,7 +322,7 @@ github_writing_check() { # literal-argv(0|1), gh arguments after global options
     name="${option%%=*}"; value="${option#*=}"
     has_option=1
     case "$name" in
-      title) github_writing_check_privacy "$value" || return 1 ;;
+      title) github_writing_check_text "$value" title || return 1 ;;
       body|notes|comment)
         # --comment is a boolean on pr review and text on close/reopen.
         if [[ "$group:$operation" == pr:review && "$name" == comment ]]; then

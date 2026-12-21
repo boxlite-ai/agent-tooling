@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=b888da898302-dirty sha256=007661ebe9b7 -->
+<!-- agent-tooling:guidance:begin rev=0de26059bae9-dirty sha256=69da7ffa0a50 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -185,6 +185,9 @@ Scope:
 
 ### Communication
 
+- Write GitHub titles, descriptions, comments, reviews and release notes in English for public and private repositories.
+- Translate requirements faithfully. Preserve acceptance IDs, order, thresholds and expected results. Keep literal examples in code.
+- Use the developer's preferred language in terminal replies and internal documents. Follow the target repository's rules for files.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.
 

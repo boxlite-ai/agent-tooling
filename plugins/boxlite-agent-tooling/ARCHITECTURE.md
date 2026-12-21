@@ -30,7 +30,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | Require [public design proof or disclosure approval](docs/design-and-pr-gates.md#private-design-disclosure) before reviewer launch. Own the broker, bounded collection and publication within 10,120 seconds. |
 | Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Require current design authority, with exceptions for outside targets and [owned auditor reports](docs/design-and-pr-gates.md#auditor-report-writes). |
 | Commit/push `PreToolUse` | `.agents/hooks/preflight-commit-push.sh` | Delegate to installed Git gates; deny with an explicit next action. A leftover `.claude/.last-audit*.json` blocks agent commits and pushes; the denial names the `rm` command. |
-| GitHub/PR shell `PreToolUse` | `.agents/hooks/preflight-pr-review.sh` | Check writing, privacy, design, description, size, and human review acknowledgment. |
+| GitHub/PR shell `PreToolUse` | `.agents/hooks/preflight-pr-review.sh` | Check privacy and [English prose](docs/writing-checks.md#github-writing), writing limits, design, description, size, and human review acknowledgment. |
 | PR body file | `scripts/gh-pr.sh` | Run the same PR checks and publish the checked snapshot over stdin. |
 | Issue, comment, review, and release text file | `scripts/gh-write.sh` | Apply GitHub writing checks to a bounded snapshot and pass it over stdin. |
 | Remote-write `PostToolUse` | `.agents/hooks/post-remote-write-watch.sh` | Attach successful writes to PR monitoring; after a push, ask for a draft PR on a feature branch without one. |

@@ -115,7 +115,7 @@ done
 [[ "$(hook_command '' "$direct" | jq -r .hookSpecificOutput.permissionDecision)" == deny ]]
 
 printf '## TL;DR\r\n\r\nRésumé with checked bytes.\r\n\n## How it works\n\n%s\n\n```text\n' "$FILE_PR_URL" > "$FILE_PR_SOURCE"
-printf '%s\n' $'"quoted" apostrophe: it\x27s, $(exit 99) and `exit 98`' >> "$FILE_PR_SOURCE"
+printf '%s\n' $'"quoted" apostrophe: it\x27s, 例, $(exit 99) and `exit 98`' >> "$FILE_PR_SOURCE"
 bytes="$(wc -c < "$FILE_PR_SOURCE")"
 printf '%*s\n```\r\n\n' "$((24576 - bytes - 7))" '' >> "$FILE_PR_SOURCE"
 cp "$FILE_PR_SOURCE" "$FILE_PR_SOURCE.original"
@@ -138,6 +138,7 @@ reject 'one active' env CLAUDE_CODE_SESSION_ID=claude-file-pr bash "$launcher" c
 cp "$FILE_PR_SOURCE.original" "$FILE_PR_SOURCE"
 reject 'reviewed:' launch create --title "$title" --body-file "$FILE_PR_SOURCE"
 approve
+reject 'boxlite-writing' launch create --title 'fix: 修正' --body-file "$FILE_PR_SOURCE"
 printf 'replacement after the checks start\n' > "$FILE_PR_SOURCE.replace"
 launch create --title "$title" --body-file "$FILE_PR_SOURCE" --label 'keep spaces'
 cmp "$FILE_PR_SOURCE.original" "$FILE_PR_RENDERED"
@@ -151,6 +152,8 @@ CODEX_THREAD_ID='' CLAUDE_CODE_SESSION_ID=claude-file-pr reject 'reviewed:' \
   launch edit 42 -t "$title" -F "$FILE_PR_SOURCE"
 [[ "$(jq -r .spec.binding.session "$request")" == claude-file-pr ]]
 approve
+CODEX_THREAD_ID='' CLAUDE_CODE_SESSION_ID=claude-file-pr reject 'boxlite-writing' \
+  launch edit 42 -t 'fix: 修正' -F "$FILE_PR_SOURCE"
 CODEX_THREAD_ID='' CLAUDE_CODE_SESSION_ID=claude-file-pr launch edit 42 -t "$title" -F "$FILE_PR_SOURCE"
 cmp "$FILE_PR_SOURCE.original" "$FILE_PR_SENT"
 launch create --draft --title "$title" '--body-file=./body file.md'
@@ -184,6 +187,8 @@ printf 'Missing summary\n' > "$FILE_PR_SOURCE"
 reject 'TL;DR' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
 printf '## TL;DR\n\nRead /Users/example/private/file.\n\n## How it works\n\n%s\n' "$FILE_PR_URL" > "$FILE_PR_SOURCE"
 reject 'private context' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
+printf '## TL;DR\n\nTest the retry.\n\n## How it works\n\n%s\n\nAC-1. 重试一次。\n' "$FILE_PR_URL" > "$FILE_PR_SOURCE"
+reject 'English' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
 printf '## TL;DR\n\nMissing design.\n\n## How it works\n\nLink omitted.\n' > "$FILE_PR_SOURCE"
 reject 'render the PR body' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
 

@@ -31,7 +31,7 @@ bash "$PLUGIN/scripts/design-doc.sh" register https://github.com/example/repo/is
 
 check() {
   local name="$1" command="$2" expected="$3" reason="${4:-}" output status=0 actual
-  output="$(jq -nc --arg command "$command" '{tool_input:{command:$command}}' | bash "$HOOK")" || status=$?
+  output="$(jq -nc --arg command "$command" --arg key "${5:-command}" '{tool_input:{($key):$command}}' | bash "$HOOK")" || status=$?
   actual="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"
   [[ -n "$actual" ]] || actual=allow
   if [[ "$actual" == "$expected" && "$status" == 0 && "$output" == *"$reason"* ]]; then
@@ -139,8 +139,151 @@ Explain the example.
 ~~~
 $long
 ~~~'" allow
-check '41 Chinese characters skip the word limit' "gh issue comment 7 --body '$(printf '字%.0s' {1..41})。'" allow
-check '4 Chinese sentences exceed a block' "gh issue comment 7 --body '它失败了。然后重试。再来一次。最后一次。'" deny 'A prose block has 4 sentences'
+check 'four sentences exceed a block' "gh issue comment 7 --body 'It failed. Retry. Try again. Last time.'" deny 'A prose block has 4 sentences'
+check 'short untranslated comment' "gh issue comment 7 --body '完成'" deny 'English'
+check 'Codex review payload' "gh pr review 7 --comment --body 'Please fix 未翻译.'" deny 'English' cmd
+if [[ "$last_check_output" == *未翻译* ]]; then
+  fail=$((fail + 1))
+  printf 'FAIL rejected text appeared in the diagnostic\n'
+else
+  pass=$((pass + 1))
+fi
+check 'issue title is plain text' "gh issue edit 7 --title 'Keep \`原文\`'" deny 'English'
+check 'draft title' "gh pr create --draft --title 'feat: 修复' --body '$structured'" deny 'English'
+check 'release notes' "gh release edit v1 --notes '$structured
+
+補足'" deny 'English'
+check 'reopen comment' "gh issue reopen 7 -c 'Повторить'" deny 'English'
+check 'REST review comment' "gh api repos/o/r/pulls/7/reviews -f 'comments[][body]=要修正'" deny 'English'
+check 'REST title' "gh api repos/o/r/issues/7 -X PATCH -f title=修正" deny 'English'
+check 'REST read' "gh api repos/o/r/issues -X GET -f title=修正" allow
+for prose in '## 目的' $'- AC-6. Start.\n- AC-7. 等待 30 s.' '| Result | 成功 |' '> 確認'; do
+  check 'mixed PR description' "gh pr create --draft --body '$structured
+
+$prose'" deny 'English'
+done
+check 'accents and punctuation' "gh pr comment 7 --body 'Thanks, Chloé — verified ✅.'" allow
+check 'information emoji in prose' "gh issue comment 7 --body 'More details ℹ️'" allow
+check 'information emoji in a title' "gh issue edit 7 --title 'Details ℹ️'" allow
+check 'emoji next to prose' "gh issue comment 7 --body 'ℹ️ 详情'" deny 'English'
+table_header=$'| Left | Condition | Right |\n| --- | --- | --- |'
+check 'backticks in other cells cannot hide prose' "gh issue comment 7 --body '$table_header
+| \` | 必须重试 | \` |'" deny 'English'
+check 'a code span belongs to its cell' "gh issue comment 7 --body '$table_header
+| \` | \`必须重试\` | \` |'" allow
+check 'table without outer pipes' "gh issue comment 7 --body 'Key | Value
+--- | ---
+\` | 必须重试 \`'" deny 'English'
+check 'escaped table pipe in a literal' "gh issue comment 7 --body '$table_header
+| A | \`例\|子\` | B |'" allow
+check 'ordinary example with a pipe' "gh issue comment 7 --body 'Use \`echo 例 | cat\`.'" allow
+quoted_table=$'> | Left | Condition | Right |\n> | --- | --- | --- |'
+check 'quoted table separates cells' "gh issue comment 7 --body '$quoted_table
+> | \` | 必须重试 | \` |'" deny 'English'
+check 'quoted table preserves literal' "gh issue comment 7 --body '$quoted_table
+> | \` | \`必须重试\` | \` |'" allow
+check 'nested table separates cells' "gh issue comment 7 --body '> - Left | Condition | Right
+>   --- | --- | ---
+>   \` | 必须重试 | \`
+> - Done'" deny 'English'
+check 'a short row does not end a table' "gh issue comment 7 --body '$table_header
+One
+| \` | 必须重试 | \` |'" deny 'English'
+check 'list starts after a table' "gh issue comment 7 --body '$table_header
+- Use \`echo 例 | cat\`.
+- Repeat.'" allow
+check 'heading starts after a table' "gh issue comment 7 --body '$table_header
+### Use \`echo 例 | cat\`'" allow
+check 'quote starts after a table' "gh issue comment 7 --body '$table_header
+> Use \`echo 例 | cat\`.'" allow
+check 'quoted table ends outside the quote' "gh issue comment 7 --body '$quoted_table
+Use \`echo 例 | cat\`.'" allow
+check 'prose after a table is still checked' "gh issue comment 7 --body '$table_header
+> Use \`echo 例 | cat\`. 重试'" deny 'English'
+check 'inline literals' "gh pr comment 7 --body 'Compare \`例\` and \`\`例\`子\`\`.'" allow
+check 'ticks in comments do not open spans' "gh issue comment 7 --body 'Check <!-- \` -->中文<!-- \` -->.'" deny 'English'
+check 'ticks in attributes do not open spans' "gh issue comment 7 --body 'Check <i title=\"\`\">中文</i> <i title=\"\`\">OK</i>.'" deny 'English'
+check 'comment syntax in a literal' "gh issue comment 7 --body 'Check \`<!-- 例 -->\` and \`例\`.'" allow
+check 'literal after a comment' "gh issue comment 7 --body 'Check <!-- \` --> \`例\`.'" allow
+check 'link destinations cannot open a span' "gh issue comment 7 --body '[one](x\`) 例 [two](y\`)'" deny 'English'
+check 'code span in a link label' "gh issue comment 7 --body '[Try \`例\`](example)'" allow
+check 'wrapped comment delimiters' "gh issue comment 7 --body 'Check <!--
+\` -->中文<!-- \` -->.'" deny 'English'
+check 'wrapped tag delimiters' "gh issue comment 7 --body 'Check <i
+title=\"\`\">中文</i> <i title=\"\`\">OK</i>.'" deny 'English'
+check 'wrapped link destinations' "gh issue comment 7 --body '[one](
+x\`) 中文 [two](y\`)'" deny 'English'
+check 'code after a wrapped comment' "gh issue comment 7 --body 'Check <!--
+\` --> \`例\`.'" allow
+check 'a comparison before a literal' "gh issue comment 7 --body 'When x<y print \`例\`.'" allow
+check 'a spaced comparison before a literal' "gh issue comment 7 --body 'When x < y print \`例\`.'" allow
+for input_key in command cmd; do
+  check 'comparison and contraction before a literal' \
+    "gh issue comment 7 --body \"If x<y and it's OK, use \\\`例\\\`.\"" allow '' "$input_key"
+  check 'a parenthesis in a bracketed destination' \
+    "gh issue comment 7 --body 'Use [link](<https://example.com/a)b\`>) 中文 [link](<https://example.com/a\`>)'" deny English "$input_key"
+done
+check 'escaped parentheses in a destination' "gh issue comment 7 --body '[A](a\)b\`) 中文 [B](x\`)'" deny English
+check 'nested parenthesis in a destination' "gh issue comment 7 --body '[A](a(b)c\`) 中文 [B](x\`)'" deny English
+check 'quoted link title with a parenthesis' "gh issue comment 7 --body '[A](x \"a)b\`\") 中文 [B](x\`)'" deny English
+check 'literal after a bracketed link' "gh issue comment 7 --body 'Use [one](<x)y\`>) and \`例\`.'" allow
+check 'literal after a simple autolink' "gh issue comment 7 --body 'Use <https://example.org/> and \`例\`.'" allow
+check 'a blank separates quotes' "gh issue comment 7 --body '> ~~~
+
+> 中文
+> ~~~'" deny 'English'
+check 'a quoted blank stays inside the fence' "gh issue comment 7 --body '> ~~~
+>
+> 例
+> ~~~'" allow
+check 'a blank inside a list example' "gh issue comment 7 --body '- ~~~
+
+  例
+  ~~~
+- Repeat'" allow
+check 'a fence under a list item ends before the next item' "gh issue comment 7 --body '- first
+  \`\`\`
+  text
+- 再试一次
+  \`\`\`'" deny 'English'
+check 'a fence under a list item closes at the item indentation' "gh issue comment 7 --body '1. Example
+   \`\`\`text
+   例
+   \`\`\`
+2. Verify'" allow
+check 'intervening item after a matched fence' "gh issue comment 7 --body '- \`\`\`text
+  first
+  \`\`\`
+- 再试一次
+- \`\`\`text
+  second
+  \`\`\`'" deny 'English'
+check 'literal in a list fence' "gh issue comment 7 --body '- \`\`\`text
+  例
+  \`\`\`
+- Repeat'" allow
+check 'next list item closes a container' "gh issue comment 7 --body '1. ~~~txt
+   example
+2. 必须重试
+3. ~~~
+   ok
+   ~~~'" deny 'English'
+check 'literal in a quoted list fence' "gh issue comment 7 --body '> - ~~~txt
+>   例
+>   ~~~
+> - Check'" allow
+check 'prose outside quote' "gh issue comment 7 --body '> \`\`\`txt
+> example
+必须重试
+> \`\`\`'" deny 'English'
+check 'longer closing fence' "gh issue comment 7 --body 'Example:
+  \`\`\`text
+例
+\`\`\`\`'" allow
+check 'privacy inside a literal takes priority' "gh pr comment 7 --body 'Use \`/home/test/例\`.'" deny 'private context'
+for text in '`例` 中文' '``例`' '\`例`' '`例' $'~~~\n例\n```' $'````\n例\n```' $'~~~\n例\n~~~\n中文'; do
+  check 'prose outside matched code' "gh pr comment 7 --body '$text'" deny 'English'
+done
 check '39-word summary' "gh issue create --title Bug --body '## TL;DR
 
 $(printf 'word %.0s' {1..39})'" allow
@@ -204,6 +347,12 @@ timed_writing_check '125,000-character document' github_writing_check_body \
   "$max_prefix$(perl -e 'print "x" x shift' $((125000 - ${#max_prefix} - 4)))"$'\n~~~' 0
 timed_writing_check 'privacy scan of "<" before a whitespace run' github_writing_check_privacy \
   "<$(perl -e 'print " " x 124999')" 0
+timed_writing_check 'prose after many matched code spans' github_writing_check_text \
+  "$(perl -e 'print "`x` " x 31249')AC-例" 1
+timed_writing_check 'prose after many list markers' github_writing_check_text \
+  "$(perl -e 'print "- " x 62496')"$'~~~txt\n例' 1
+timed_writing_check 'a list fence with many blank lines' github_writing_check_text \
+  "$(perl -e 'print "- " x 41664, "~~~txt\n", "\n" x 41664, "例"')" 1
 heading_tail=$'\n\nShort.'
 timed_writing_check 'heading holding a whitespace run' github_writing_check_body \
   "## a$(perl -e 'print " " x shift' $((125000 - 5 - ${#heading_tail})))b$heading_tail" 1

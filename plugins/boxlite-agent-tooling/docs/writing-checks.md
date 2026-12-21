@@ -12,7 +12,22 @@ The hooks below check syntax and limits, not whether a form answers the reader's
 
 ## GitHub writing
 
-`.agents/lib/github-writing.sh` checks recognized `gh` PR/issue/discussion bodies, comments, reviews, close/reopen text, release notes, and REST body/description fields.
+Use English on GitHub in public and private repositories. Follow the [communication rules](../guidance/workflow.md#communication) when translating requirements from an internal design.
+
+`.agents/lib/github-writing.sh` checks recognized `gh` PR, issue and discussion text, comments, reviews, close/reopen messages, release notes and REST title and body fields.
+After privacy checks, it rejects non-Latin letters in titles and prose, including headings, quotes, tables and lists.
+Authors must still check the language and meaning because many languages use Latin letters.
+
+Titles are plain text. For a literal in an English body, write “The parser preserves `例`.” The check recognizes two forms of code.
+
+- Open and close an inline example with equal runs of backticks on one line. In a table, both belong in the same cell.
+- Start a fence with at least three backticks or tildes, indented up to three spaces. Close it with the same marker at least as many times.
+
+Keep fences within one list item or quote. Backticks in comments, HTML attributes and link destinations cannot start inline examples.
+
+Use simple markup for literals. The checker handles these common forms, and authors verify the rendered result for nested Markdown.
+
+For unclosed examples, the hook checks the text as prose. It asks for a correction and leaves the original bytes intact.
 
 | Check | Contract |
 | --- | --- |
@@ -25,7 +40,7 @@ The hooks below check syntax and limits, not whether a form answers the reader's
 
 Only peer/higher headings end summaries; nested headings cannot reset them; denials reference `boxlite-writing` without consuming acknowledgment.
 
-- Privacy also checks rendered author-review bot comments; the only automatic disclosure exception is the [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation).
+- Privacy and language checks also cover rendered author-review comments. Only the [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation) has an automatic disclosure exception.
 - Credentials and permissions are unchanged; [workflow disclosure policy](../guidance/workflow.md#disclosure) covers facts, paraphrases, attachments, and unsupported publishing routes.
 - Table-delimiter parsing stays linear, preserving Unicode whitespace, colons, escaped pipes, and matching cell counts; `tests/lib/reply-summary.test.sh` covers correctness/performance.
 

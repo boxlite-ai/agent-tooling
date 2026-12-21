@@ -542,6 +542,12 @@ no_invalid_prompt() {
 }
 report "a generated comment without TL;DR cannot be published" no_invalid_prompt
 
+printf '## TL;DR\n\nReview the diff.\n\n请审阅代码。\n' > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md"
+reset_case
+acknowledge
+run_gate
+report "untranslated text in a generated review prevents publication" no_invalid_prompt
+
 printf '## TL;DR\n\nPer our private conversation, PRIVATE_CANARY.\n' > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md"
 reset_case
 acknowledge

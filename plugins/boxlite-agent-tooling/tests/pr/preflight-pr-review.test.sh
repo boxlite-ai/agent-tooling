@@ -63,6 +63,7 @@ bash "$REPO_ROOT/scripts/design-doc.sh" register "$DESIGN_FIXTURE_URL" >/dev/nul
 run() {
   local desc="$1" cmd="$2" expect="$3" out decision
   out=$(jq -nc --arg command "$cmd" '{tool_input:{command:$command}}' | "$HOOK")
+  last_run_output="$out"
   if [[ -z "$out" ]]; then
     decision="passthrough"
   else
@@ -618,9 +619,16 @@ run_body "unspaced text cannot evade the size limit → deny" "gh pr create $FEA
 run_body "120 words in a list → allow" "gh pr create $FEAT --body '$LIMIT_WORDS_BODY'" "passthrough"
 run_body "121 words in a list → allow" "gh pr create $FEAT --body '$OVER_WORDS_BODY'" "passthrough"
 run_body "long structured body edit → allow" "gh pr edit 42 $FEAT --body '$OVER_WORDS_BODY'" "passthrough"
-run_body "40 Chinese characters at the paragraph boundary → allow" "gh pr create $FEAT --body '$LIMIT_CHARS_BODY'" "passthrough"
-# No density cap applies, and Chinese sentences skip the word limit.
-run_body "41 Chinese characters → allow" "gh pr create $FEAT --body '$OVER_CHARS_BODY'" "passthrough"
+run_body "untranslated PR description → deny" "gh pr create $FEAT --body '$LIMIT_CHARS_BODY'" "deny"
+run_body "untranslated PR edit → deny" "gh pr edit 42 $FEAT --body '$OVER_CHARS_BODY'" "deny"
+for operation in create 'edit 42'; do
+  write_ack "reviewed: translate acceptance criteria" "$operation"
+  run "$operation rejects an untranslated title" "gh pr $operation --title 'feat(api): 新增' --body '$BULLET_BODY'" deny
+  assert_reason_contains "$operation requests English" "$last_run_output" 'English'
+  assert_reason_contains "$operation includes writing guidance" "$last_run_output" 'boxlite-writing'
+  run "$operation accepts the corrected title" "gh pr $operation $FEAT --body '$BULLET_BODY'" passthrough
+  run "$operation consumes one acknowledgment" "gh pr $operation $FEAT --body '$BULLET_BODY'" deny
+done
 run_body "2000 four-byte characters plus summary → allow" "gh pr create $FEAT --body '$EMOJI_BODY'" "passthrough"
 run_body "body over 8,000 characters plus summary → allow" "gh pr create $FEAT --body '$HUGE_BODY'" "passthrough"
 run_body "long body edit → deny" "gh pr edit 42 $FEAT --body '$LONG_BODY'" "deny"

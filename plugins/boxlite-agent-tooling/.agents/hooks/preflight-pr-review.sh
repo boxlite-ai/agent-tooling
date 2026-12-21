@@ -85,6 +85,14 @@ reject_pr() {
   exit 0
 }
 
+reject_writing() {
+  local guidance
+  guidance="$(concise_writing_reminder)" || exit 2
+  reject_pr "$1
+
+$guidance"
+}
+
 valid_pr_session() {
   [[ "$1" =~ ^[a-zA-Z0-9_-]{1,200}$ ]]
 }
@@ -1448,10 +1456,7 @@ fi
 # gh would reject gets its diagnostic alone, without the writing reminder.
 if [[ -n "$writing_error" ]]; then
   (( writing_error_reminds )) || reject_pr "$writing_error"
-  writing_guidance="$(concise_writing_reminder)" || exit 2
-  reject_pr "$writing_error
-
-$writing_guidance"
+  reject_writing "$writing_error"
 fi
 
 (( protected_count > 0 || opaque_protected_count > 0 )) || exit 0
@@ -1643,8 +1648,8 @@ title_index=0
 while (( title_index < protected_title_count )); do
   pr_title="${protected_titles[$title_index]}"
   title_dynamic="${protected_title_dynamics[$title_index]}"
-  if ! privacy_error="$(github_writing_check_privacy "$pr_title")"; then
-    deny "$privacy_error"
+  if ! title_error="$(github_writing_check_text "$pr_title" title)"; then
+    reject_writing "$title_error"
   fi
   if (( title_dynamic )) \
      || [[ -z "$pr_title" || ! "$pr_title" =~ $title_re ]] \
@@ -1668,10 +1673,7 @@ while (( body_index < protected_body_count )); do
       reject_pr "$body_error
 ${description_guidance}"
     fi
-    writing_guidance="$(concise_writing_reminder)" || exit 2
-    reject_pr "$body_error
-
-$writing_guidance"
+    reject_writing "$body_error"
   fi
   body_index=$((body_index + 1))
 done

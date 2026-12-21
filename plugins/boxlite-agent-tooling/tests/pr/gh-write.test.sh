@@ -72,6 +72,10 @@ status=0
 GH_STUB_STATUS=17 launch issue edit --body-file "$BODY_SOURCE" 42 || status=$?
 [[ "$status" == 17 ]] || fail 'CLI failure status was not propagated'
 
+printf '## TL;DR\n\nRetry failed writes.\n\n- AC-1. 保留输入。\n- AC-2. Return 200.\n' > "$scratch/untranslated"
+deny 'English' issue create --body-file "$scratch/untranslated" --title 'Retry writes'
+deny 'English' pr review --body-file "$scratch/untranslated" 42 --comment
+deny 'English' issue edit --body-file "$BODY_SOURCE" 42 --title '保留输入'
 deny 'one tag' release create --notes-file "$BODY_SOURCE" v1.2.3 "$scratch/private.zip"
 deny 'one tag' release create --notes-file "$BODY_SOURCE" -- v1.2.3 "$scratch/private.zip"
 deny 'one checked text source' issue edit --body-file "$BODY_SOURCE" 42 --body duplicate

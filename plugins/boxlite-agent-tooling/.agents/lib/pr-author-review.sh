@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Author review acknowledgment. Source-only; pr_author_review_run is the facade.
-# Requires jq, concise_writing_check_summary, github_writing_check_privacy,
+# Requires jq, concise_writing_check_summary, github_writing_check_text,
 # user_question and authenticated gh.
 # Comments are the record; commit statuses enforce the record on the base repository.
 
@@ -137,7 +137,7 @@ _pr_review_prompt() { # repository, PR number, SHA, author login, existing promp
   review_question="$(user_question render "$7" pr/pr-review-question)" || return 2
   body="$(user_question render "$7" pr/pr-author-review \
     "result=$6" "author=$4" "sha=$3" "review_question=$review_question")" || return 2
-  github_writing_check_privacy "$body" >&2 || return 2
+  github_writing_check_text "$body" >&2 || return 2
   concise_writing_check_summary "$body" >&2 || return 2
   # The comment identity is protocol metadata, independent of editable wording.
   body="$(printf '%s\n%s' '<!-- boxlite-agent-tooling:author-review -->' "$body")"

@@ -133,5 +133,8 @@ Scope:
 
 ### Communication
 
+- Write GitHub titles, descriptions, comments, reviews and release notes in English for public and private repositories.
+- Translate requirements faithfully. Preserve acceptance IDs, order, thresholds and expected results. Keep literal examples in code.
+- Use the developer's preferred language in terminal replies and internal documents. Follow the target repository's rules for files.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.

@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # Markdown measurements behind reply-summary.sh; UTF-8 text on stdin.
 #   total -> the word count of the whole text
+#   github-prose title|body -> exit 11 for non-Latin letters outside literal examples
 #   structure MAX_SENTENCES MAX_WORDS MIN_ITEMS MAX_ITEMS MIN_SUBITEMS MAX_SUBITEMS
 #             MAX_DEPTH MIN_COLUMNS MAX_COLUMNS
 #         -> one line per broken limit: rule, count, limit, excerpt, tab-separated
@@ -41,6 +42,173 @@ sub is_table_start {
   return $header =~ /\|/ && defined $delimiter
     && $delimiter =~ /^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$/
     && table_cells($header) == table_cells($delimiter);
+}
+
+# The information emoji (U+2139) is also a Unicode letter. Keep it alongside
+# other emoji without requiring a newer Perl for the Emoji property.
+my $non_latin = qr/(?!\p{Script=Latin}|\x{2139})\p{L}/;
+
+# Markup can wrap onto another line. Only the closing delimiter of an
+# attribute, comment, link title or angle-bracket destination ends that field.
+sub scan_markup {
+  my ($text, $m) = @_;
+  while ($text =~ m{(<!--|-->|\\[[:punct:]]|<[/]?[a-zA-Z][\w-]*:?|\]\(|[<()="'\s>])}g) {
+    my $t = $1;
+    if ($m->{end}) {
+      delete $m->{end} if $t eq $m->{end};
+    } elsif ($m->{link}) {
+      if ($t =~ /^</) {
+        $m->{end} = '>';
+      } elsif ($t =~ /^["']/ && $m->{space}) {
+        $m->{end} = $t;
+      } elsif ($t eq '(' || $t eq '](') {
+        ++$m->{link};
+      } elsif ($t eq ')') {
+        --$m->{link};
+      }
+    } elsif ($m->{tag}) {
+      if ($t eq '>') {
+        delete $m->{tag};
+      } elsif ($t =~ /^["']/ && $m->{equals}) {
+        $m->{end} = $t;
+      }
+    } elsif ($t eq '<!--') {
+      $m->{end} = '-->';
+    } elsif ($t eq '](') {
+      $m->{link} = 1;
+    } elsif ($t =~ /^<\w.*:$/) {
+      $m->{end} = '>';
+    } elsif ($t =~ m{^</?[a-zA-Z]}) {
+      $m->{tag} = 1;
+    }
+    $m->{space} = $t =~ /\s/;
+    $m->{equals} = $t eq '=' unless $m->{space};
+  }
+}
+
+sub has_untranslated_inline {
+  my ($text, $markup) = @_;
+  # Only equal runs close a span. Count possible closers so an unmatched
+  # backtick cannot absorb a later example with a different delimiter.
+  my %remaining;
+  ++$remaining{length $1} while $text =~ /(`+)/g;
+  my $span = 0;
+  while ($text =~ /([^`]*)(`+|\z)/g) {
+    my ($part, $width) = ($1, length $2);
+    if ($span) {
+      --$remaining{$width};
+      $span = 0 if $width == $span;
+      next;
+    }
+    return 1 if $part =~ $non_latin;
+    scan_markup($part, $markup);
+    last unless $width;
+    --$remaining{$width};
+    next if $markup->{end} || $markup->{link};
+    # Unquoted attributes cannot contain a backtick. A less-than
+    # comparison followed by a literal is ordinary prose.
+    %$markup = ();
+    --$width if $part =~ /(?<!\\)(\\+)\z/ && length($1) % 2;
+    $span = $width if $remaining{$width};
+  }
+  return 0;
+}
+
+# A quote repeats its marker. A list uses the marker's width as indentation
+# on subsequent lines. Store widths to avoid compiling a regex as long as
+# the document when a line starts with many list or quote markers.
+sub block_line {
+  my ($line) = @_;
+  my ($depth, $list, @prefix) = (0, 0);
+  while ($line =~ /\G( {0,3}(?:(>)[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]{1,4}))/gc) {
+    if ($2) {
+      ++$depth;
+      push @prefix, 0;
+    } else {
+      $list = 1;
+      push @prefix, length $1;
+    }
+  }
+  return (substr($line, pos($line) // 0), $depth, $list, \@prefix);
+}
+
+sub continuation {
+  my ($line, $prefix) = @_;
+  for my $width (@$prefix) {
+    if ($width) {
+      return undef unless $line =~ /\G[ \t]{$width}/gc;
+    } else {
+      return undef unless $line =~ /\G {0,3}>[ \t]?/gc;
+    }
+  }
+  return substr($line, pos($line) // 0);
+}
+
+sub has_untranslated_prose {
+  my ($text, $kind) = @_;
+  return 0 unless $text =~ $non_latin;
+  return 1 if $kind eq 'title';
+  my @lines = split /\r\n?|\n/, $text;
+  my ($fence, $pending, $table_depth) = ('', 0, undef);
+  my ($container, $needs_quote);
+  my $item_prefix;
+  my %markup;
+  for my $i (0 .. $#lines) {
+    my $line = $lines[$i];
+    if (length $fence) {
+      my $body = continuation($line, $container);
+      if (defined $body) {
+        $line = $body;
+      } elsif (!$needs_quote && $line !~ /\S/) {
+        next; # A blank within a list may omit indentation. Quotes need their marker.
+      } else {
+        return 1 if $pending;
+        $fence = '';
+      }
+    }
+    if (length $fence) {
+      # Only a matching closer clears a finding inside the example.
+      if ($line =~ /^ {0,3}(`{3,}|~{3,})[ \t]*$/ && index($1, $fence) == 0) {
+        ($fence, $pending) = ('', 0);
+      } elsif ($line =~ $non_latin) {
+        $pending = 1;
+      }
+      next;
+    }
+    my ($row, $depth, $list, $prefix) = block_line($line);
+    # A fence can start on a continuation line of the current list item.
+    if ($list) {
+      $item_prefix = $prefix;
+    } elsif ($item_prefix && $line =~ /\S/) {
+      if (defined(my $rest = continuation($line, $item_prefix))) {
+        ($row, $prefix) = ($rest, $item_prefix);
+      } else {
+        undef $item_prefix;
+      }
+    }
+    if ($row =~ /^ {0,3}(`{3,}+(?=[^`]*$)|~{3,})/) {
+      ($fence, $table_depth) = ($1, undef);
+      %markup = ();
+      $container = $prefix;
+      $needs_quote = grep { !$_ } @$prefix;
+      return 1 if $line =~ $non_latin;
+      next;
+    }
+    # GFM section 4.10 allows short rows without pipes until a blank or a new block.
+    undef $table_depth if $list || (defined $table_depth && $depth != $table_depth)
+      || $row =~ /^\s*(?:$|\#{1,6}(?:\s|$)|(?:[-*_]\s*){3,}$)/;
+    if (!defined $table_depth && $row =~ /\|/ && $i < $#lines) {
+      my ($delimiter, $nested, $item) = block_line($lines[$i + 1]);
+      $table_depth = $depth if !$item && $nested == $depth && is_table_start($row, $delimiter);
+    }
+    # GitHub parses inline markup separately in each table cell.
+    my @parts = defined $table_depth ? split(/(?<!\\)\|/, $line) : ($line);
+    for my $part (@parts) {
+      %markup = () if defined $table_depth || $row !~ /\S/;
+      return 1 if has_untranslated_inline($part, \%markup);
+    }
+  }
+  return $pending;
 }
 
 sub excerpt {
@@ -217,9 +385,11 @@ my $mode = shift // '';
 my $text = do { local $/; <STDIN> } // '';
 if ($mode eq 'total') {
   print count_words($text);
+} elsif ($mode eq 'github-prose' && @ARGV == 1 && $ARGV[0] =~ /\A(?:title|body)\z/) {
+  exit 11 if has_untranslated_prose($text, $ARGV[0]);
 } elsif ($mode eq 'structure' && @ARGV == 9 && !grep { !/^[0-9]+$/ } @ARGV) {
   print "$_\n" for structure($text, @ARGV);
 } else {
-  die "usage: reply-summary.pl total | structure MAX_SENTENCES MAX_WORDS MIN_ITEMS MAX_ITEMS"
+  die "usage: reply-summary.pl total | github-prose title|body | structure MAX_SENTENCES MAX_WORDS MIN_ITEMS MAX_ITEMS"
     . " MIN_SUBITEMS MAX_SUBITEMS MAX_DEPTH MIN_COLUMNS MAX_COLUMNS\n";
 }
