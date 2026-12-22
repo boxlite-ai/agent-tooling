@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=019dfcecd2f2-dirty sha256=70dad9f7b292 -->
+<!-- agent-tooling:guidance:begin rev=ae440449cc9c-dirty sha256=aeb9ca081c28 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -186,6 +186,7 @@ Scope:
 
 ### Communication
 
+- Apply the `boxlite-research` skill before asking decision questions.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.
 

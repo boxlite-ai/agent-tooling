@@ -15,7 +15,9 @@ pr_review_choice() { # plugin, pending request, rendered question, operation, ho
     {codex:{questions:[{title:$q.question,options:$labels}]},
      claude:{questions:[$q]}, text:($labels | map(. + " [" + $ref + "]"))}
   ' <<<"$request")" || return 2
-  if [[ "$operation" == review-event ]]; then
+  if [[ "$operation" == review-card ]]; then
+    printf '%s\n' "$card"
+  elif [[ "$operation" == review-event ]]; then
     pr_review_event "$host" "$card" "$payload"
   else
     pr_review_instruction "$plugin" "$host" "$card" "$request"
@@ -26,12 +28,15 @@ pr_review_instruction() {
   local plugin="$1" host="$2" card="$3" request="$4" route deadline
   deadline="$(jq -er .deadline <<<"$request")" || return 2
   if [[ "$host" == claude-local ]]; then
-    route="Use AskUserQuestion exactly: $(jq -c .claude <<<"$card")" || return 2
+    route="AskUserQuestion $(jq -c .claude <<<"$card")" || return 2
   else
-    route="$(jq -r '.codex.questions[0].title + " Offer exact chat replies: " + (.text | join(" or "))' <<<"$card")" || return 2
+    route="$(jq -r '"Offer " + (.text | join(" or "))' <<<"$card")" || return 2
     if [[ "$host" == codex ]]; then
-      route="Use request_user_input_async if available: $(jq -c .codex <<<"$card")
-Otherwise: $route" || return 2
+      route="request_user_input_async $(jq -c .codex <<<"$card")
+If unavailable, show the same title. $route" || return 2
+    else
+      route="$(jq -r '.codex.questions[0].title' <<<"$card")
+$route" || return 2
     fi
   fi
   user_question render "$plugin" questions/pr-review-choice "route=$route" "deadline=$deadline"

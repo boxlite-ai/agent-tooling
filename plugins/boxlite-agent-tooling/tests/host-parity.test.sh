@@ -360,7 +360,7 @@ fi
 CODEX_EVENTS='PreToolUse PermissionRequest PostToolUse PreCompact PostCompact
 SessionStart SessionEnd UserPromptSubmit SubagentStart SubagentStop Stop Interrupt'
 # Events Claude Code has and Codex does not. Wired only in hooks/hooks.json.
-CLAUDE_ONLY_EVENTS='StopFailure PostToolUseFailure'
+CLAUDE_ONLY_EVENTS='StopFailure PostToolUseFailure MessageDisplay'
 
 for event in $CLAUDE_ONLY_EVENTS; do
   case " $(echo $CODEX_EVENTS) " in
@@ -396,20 +396,22 @@ else
   bad "no claude-only event reaches the Codex twin (found: $leaked)"
 fi
 
-# Only Claude binds the native PR review question before receiving its answer.
+# Claude binds reviews through the shared research hook, then checks answers separately.
 if jq -es '
   def questions:
-    .hooks | map_values(map(select(((.matcher // "") | contains("AskUserQuestion")) or
+    .hooks | map_values(map(select(.matcher == "AskUserQuestion" or
       any(.hooks[]; .command | contains("pr-review-question.sh"))))) |
     with_entries(select(.value != []));
   [{matcher:"AskUserQuestion", hooks:[{type:"command",
     command:"/usr/bin/env BOXLITE_HOOK_HOST=claude bash \"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/.agents/hooks/pr-review-question.sh\""
   }]}] as $handler |
-  map(questions) == [{PreToolUse:$handler, PostToolUse:$handler}, {}, {}]
+  map(questions) == [{PostToolUse:$handler}, {}, {}] and
+  all(.[]; [.hooks.PreToolUse[] | select(.matcher as $m | "AskUserQuestion" | test($m)) |
+    .hooks[].command | endswith("/question-research.sh\"")] == [true])
 ' "$CLAUDE_HOOKS" "$CODEX_HOOKS" "$GENERIC_HOOKS" >/dev/null; then
-  ok "only Claude wires PR review before and after AskUserQuestion"
+  ok "question research precedes binding and only Claude handles native PR answers"
 else
-  bad "only Claude wires PR review before and after AskUserQuestion"
+  bad "question research precedes binding and only Claude handles native PR answers"
 fi
 
 # Compare shared hooks after removing the Claude-only module, events and question.

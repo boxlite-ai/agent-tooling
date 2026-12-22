@@ -134,5 +134,6 @@ Scope:
 
 ### Communication
 
+- Apply the `boxlite-research` skill before asking decision questions.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.

@@ -8,7 +8,9 @@ For contributor steps, see [design registration](../CONTRIBUTING.md#pull-request
 
 ## Design documents
 
-Policy: `boxlite-design-doc`; commands: [Contributing](../CONTRIBUTING.md#pull-request-descriptions); outline: [design issue template](../../../.github/ISSUE_TEMPLATE/design.md).
+[boxlite-design-doc](../.agents/skills/boxlite-design-doc/SKILL.md) applies [boxlite-research](../.agents/skills/boxlite-research/SKILL.md) to verify sources and compare options. Designs also require search coverage, a local log and the [design outline](../../../.github/ISSUE_TEMPLATE/design.md).
+
+The isolated auditor and advisor receive both skills in their review tasks. The worker verifies the same files before publishing a result. Changing either skill during review invalidates that result.
 
 `scripts/design-doc.sh` delegates provider reads and binding to `.agents/lib/design-doc.sh`.
 
@@ -25,7 +27,7 @@ An audit record without loop fields fails closed.
 - Notion child blocks fail closed; native block structure prevents literal text forging headings; design length has no total-word cap.
 - Missing/stale authority names the auditor route; fresh PASS also waits for advice; changed content requires review again.
 - Standalone `verdict` and `advice` submissions exit 2 with a diagnostic on stderr and cannot authorize edits.
-- Critical/high gaps FAIL; low/nit gaps remain advisory; every round checks the complete design skill and outline.
+- Critical/high gaps FAIL. Low/nit gaps remain advisory. Each round checks both standards and the outline.
 
 ### Audit task inputs
 

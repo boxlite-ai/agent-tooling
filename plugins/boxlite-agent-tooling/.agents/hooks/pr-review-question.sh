@@ -7,7 +7,7 @@ deny() { printf 'PR review question: %s\n' "$1" >&2; exit 2; }
 payload="$(jq -ces '
   select(length == 1) | .[0] | objects |
   if any(.tool_input.questions[]? | objects | select(.header == "PR review") | .question | strings;
-         test("\\[[0-9a-fA-F]{12}\\]\\z")) then
+         test("\\[[0-9a-fA-F]{12}\\]\\?\\z")) then
     select(.tool_name == "AskUserQuestion" and (.hook_event_name | IN("PreToolUse", "PostToolUse")))
   else {} end
 ')" || deny 'Expected one valid AskUserQuestion event.'

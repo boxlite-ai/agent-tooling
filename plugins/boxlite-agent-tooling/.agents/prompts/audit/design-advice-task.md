@@ -13,7 +13,7 @@ Advise on one audited design before any code is written.
 # Advice rules
 
 - Goal: a third party’s help toward the best design that meets its own scope.
-- Read the assigned exact design snapshot and the design skill through the read-only source broker.
+- Read the assigned design snapshot and the supplied `boxlite-research` and `boxlite-design-doc` standards.
 - Order: ways to meet each finding’s `Pass if` first, then the largest whole-design gains; zero items is valid.
 - Item: `<section>: <advice>. Why: <finding N | skill rule | "design quote" | quote+URL | file:line>. Try: <replacement text or step>`, one line of at most 500 characters.
 - At most 5 items, inside the design’s scope and non-goals; no new requirements, severity or verdict.

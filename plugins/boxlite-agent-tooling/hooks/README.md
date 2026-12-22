@@ -6,7 +6,7 @@ These manifests connect Claude Code and Codex lifecycle events to the shared hoo
 
 | File | Loaded by | Host marker | Host differences |
 | --- | --- | --- | --- |
-| [hooks.json](hooks.json) | Claude Code convention | `claude` | Uses `asyncRewake`; adds `StopFailure` and `PostToolUseFailure`; loads the prompt-origin module. |
+| [hooks.json](hooks.json) | Claude Code convention | `claude` | Uses `asyncRewake`, adds `MessageDisplay`, `StopFailure` and `PostToolUseFailure`, and loads the prompt-origin module. |
 | [codex-hooks.json](codex-hooks.json) | Codex plugin manifest | `codex` | Uses `async`; omits Claude-only events. |
 | [generic-hooks.json](generic-hooks.json) | Generic `plugin.json` | `unknown` | Same events as Codex. |
 | [omp-bridge.mjs](omp-bridge.mjs) | OMP `package.json` `omp.extensions` | `omp` (routes as unknown) | Maps OMP events onto the generic routes; spawns hooks itself because OMP passes hooks no stdin. |
@@ -81,12 +81,14 @@ distinguish `git commit` from an unrelated command.
 | Event / matcher | Scripts in manifest order |
 | --- | --- |
 | `UserPromptSubmit` | [cancel-verdict-audit.sh](../.agents/hooks/cancel-verdict-audit.sh) |
+| `PreToolUse` / `AskUserQuestion`, `request_user_input`, `request_user_input_async` | [question-research.sh](../.agents/hooks/question-research.sh) checks the entire batch before display. |
+| `MessageDisplay` (Claude) | [question-research.sh](../.agents/hooks/question-research.sh) replaces unsupported question lines. [Stop coverage](../docs/timed-confirmations.md#research-before-asking) differs from display filtering. |
 | `SubagentStart`, `SubagentStop` | [auditor-control.sh](../.agents/hooks/auditor-control.sh) |
 | `SubagentStart`, `SubagentStop`; `PreToolUse` / `Read`, `Bash`, `Write`, `WebFetch`, `WebSearch`, `apply_patch`, `TaskStop` | [audit-deadline.sh](../.agents/hooks/audit-deadline.sh): the design and commit/push auditors’ and the design advisor’s deadline |
 | `PreToolUse` / `Read`, `Bash`, `Write`, `WebFetch`, `WebSearch`, `apply_patch`, `TaskStop` | [audit-privacy.sh](../.agents/hooks/audit-privacy.sh): no personal identifiers or key requests in design auditor and advisor probes |
 | `PreToolUse` / editor or patch tools | [preflight-design-doc.sh](../.agents/hooks/preflight-design-doc.sh) |
 | `PreToolUse` / `Bash` | [preflight-commit-push.sh](../.agents/hooks/preflight-commit-push.sh), [preflight-pr-review.sh](../.agents/hooks/preflight-pr-review.sh) |
-| `PreToolUse`, `PostToolUse` / `AskUserQuestion` (Claude) | [pr-review-question.sh](../.agents/hooks/pr-review-question.sh) binds the call to a pending PR review and checks its answer. Other questions pass through. |
+| `AskUserQuestion` (Claude) | After research passes, [pr-review-question.sh](../.agents/hooks/pr-review-question.sh) binds the call to a pending PR review. `PostToolUse` checks its answer. |
 | `PostToolUse` / `Bash` | [post-remote-write-watch.sh](../.agents/hooks/post-remote-write-watch.sh), [record-test-run.sh](../.agents/hooks/record-test-run.sh) |
 | `PostToolUseFailure` / `Bash` (Claude) | [record-test-run.sh](../.agents/hooks/record-test-run.sh) |
 | `Stop` | [stop-gate.sh](../.agents/hooks/stop-gate.sh) |

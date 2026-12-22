@@ -3,8 +3,8 @@ name: pr-review-choice
 used-by: .agents/lib/pr-review-choice.sh
 placeholders: route, deadline
 ---
-Show the diff and PR description. Ask once, never repeat.
+Show diff and description. Apply boxlite-research. Ask once.
 
 {{route}}
 
-Deadline: Unix {{deadline}}. Wait up to 60 seconds at a time. Keep draft or leave uncreated unless the hook records approval.
+Unix deadline {{deadline}}. Wait up to 60s per check. Keep draft or uncreated unless the hook records approval.

@@ -21,7 +21,8 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Event | Script | Contract |
 | --- | --- | --- |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR size replies and review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. |
-| Claude `AskUserQuestion` before and after use | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) to its tool call and record one timely choice. |
+| Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five fields and source read](docs/timed-confirmations.md#research-before-asking). Verify three choices with pros, cons and one recommendation before tool use or at Stop for prose. Claude filters individual question lines. |
+| Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. |
 | Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
@@ -37,7 +38,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Remote-write `PostToolUse` | `.agents/hooks/post-remote-write-watch.sh` | Attach successful writes to PR monitoring; after a push, ask for a draft PR on a feature branch without one. |
 | Push `PostToolUse` | `.agents/hooks/post-push-ledger-file.sh` | File unfiled ledger entries for the pushed branch as issues; never block. |
 | Test `PostToolUse`; Claude failure event | `.agents/hooks/record-test-run.sh` | Record supported completed `make test...` results in ignored test-run receipts. |
-| `Stop` | `.agents/hooks/stop-gate.sh` | Check writing, continue timed requests, remind once per work state about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
+| `Stop` | `.agents/hooks/stop-gate.sh` | Check questions and writing, continue timed requests, remind once about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
 | Claude `StopFailure` | `.agents/hooks/record-api-failure.sh` | Record failure kind for `scripts/resume-on-network-error.sh`. |
 | Claude async `StopFailure` | `.agents/hooks/resume-after-api-failure.sh` | Resume eligible interactive failures at most three times per session in ten minutes. |
 
@@ -231,7 +232,8 @@ Git, curl, Bash, proof subprocesses, and sanitized rendering share the restored 
 | Skill | Owns |
 | --- | --- |
 | `boxlite-writing`, `boxlite-pr-preparation` | Writing policy; inspect/illustrate/write/verify PR preparation, with core tables inline. |
-| `boxlite-design-doc` | Research, options, outline, pre-code gate; complex sources use distill without dropping evidence. |
+| `boxlite-research` | Source checks, evidence comparison and recommendations for designs and decision questions. |
+| `boxlite-design-doc` | Design search requirements, bug history, research log, outline and pre-code gate. |
 | `boxlite-clean-code`, `google-code-review` | Coding/refactoring principles and repository-subordinate attributed review guidance. |
 | `boxlite-shell-engineering` | Shell I/O, portability, state, verification; topic-indexed complete licensed references. |
 | `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, `ui-check.mjs` (pinned axe, screenshots, focus); licensed copies plus own-words notes. |
