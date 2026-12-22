@@ -23,7 +23,6 @@ For each remaining decision, use one line in the visible question or title. Keep
 
 ```text
 Recommendation — best option | Why — local fit. | Trade-off — cost | Source — [Project](URL) | Question — Exact ask?
-建议 — 首选方案 | 理由 — 项目需求。 | 取舍 — 代价 | 来源 — [项目](URL) | 问题 — 具体问题？
 ```
 
 ### Missing evidence

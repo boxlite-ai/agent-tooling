@@ -36,7 +36,6 @@ git -c user.email=test@example.invalid -c user.name=test commit -qm base
 url=https://example.org/manual
 ask='Which private ask should remain?'
 valid="Recommendation — Batch writes | Why — Writes are frequent | Trade-off — Reads may lag | Source — [Guide]($url) | Question — $ask"
-zh="建议 — 批量更新 | 理由 — 写入频繁 | 取舍 — 读取可能延迟 | 来源 — [指南]($url) | 问题 — 你接受延迟吗？"
 display="$(jq -er '.hooks.MessageDisplay[].hooks[].command' "$plugin/hooks/hooks.json")"
 reader="$scratch/reader/scripts/question-research.sh"
 
@@ -88,15 +87,17 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   grep -q '^### Research$' "$scratch/err"
   grep -q '^### Response$' "$scratch/err"
   grep -q '^### Missing evidence$' "$scratch/err"
-  # Use the hook's own response templates to catch drift from the parser.
-  english="$(grep '^Recommendation — ' "$scratch/err")"
-  chinese="$(grep '^建议 — ' "$scratch/err")"
-  "$reader" "$ask" "$url" '你接受延迟吗？' "$url" 'Exact ask?' "$url" '具体问题？' "$url" \
-    'Allow a | b?' "$url" > "$scratch/read"
+  # One response template must work across all three routes.
+  template="$(awk '/^```text$/ {show=1; next} /^```$/ {show=0} show' "$scratch/err")"
+  if [[ "$template" != 'Recommendation — '* || "$template" == *$'\n'* ]]; then
+    echo 'FAIL expected a single English response template' >&2
+    exit 1
+  fi
+  "$reader" "$ask" "$url" 'Exact ask?' "$url" 'Allow a | b?' "$url" > "$scratch/read"
   grep -q 'example project' "$scratch/read"
-  run_tool "$valid" "$zh" >"$scratch/out"
+  run_tool "$valid" >"$scratch/out"
   [[ ! -s "$scratch/out" ]]
-  run_tool "${english/URL/$url}" "${chinese/URL/$url}" "${valid%"$ask"}Allow a | b?"
+  run_tool "${template/URL/$url}" "${valid%"$ask"}Allow a | b?"
   original="$session"
   session="other-session"
   prompt
@@ -111,7 +112,7 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   denied run_tool "${valid/Why — Writes are frequent | /}"
   denied run_tool "${valid/Why — Writes are frequent | Trade-off — Reads may lag/Trade-off — Reads may lag | Why — Writes are frequent}"
   denied run_tool "${valid/Trade-off/Why}"
-  denied run_tool "${zh/理由/Why}"
+  denied run_tool "${valid/Why/Reason}"
   denied run_tool "${valid/Guide/ }"
   denied run_tool "${valid/Source — /Source — extra }"
   denied run_tool "${valid/Question — /}"
@@ -164,7 +165,7 @@ fi
 echo 'PASS documented question meets the field and writing requirements'
 
 session="session-AskUserQuestion"
-delta="$(event MessageDisplay '{"delta":"Starting.\n你要哪一个？\nDone.\n"}' | bash -c "$display")"
+delta="$(event MessageDisplay '{"delta":"Starting.\nWhich option\uff1f\nDone.\n"}' | bash -c "$display")"
 jq -e '.hookSpecificOutput.displayContent=="Starting.\n[Question withheld pending research.]\nDone.\n"' <<<"$delta" >/dev/null
 event MessageDisplay '{"delta":"See https://example.org/?a=b\n> Which option?\n"}' | bash -c "$display" >"$scratch/out"
 [[ ! -s "$scratch/out" ]]

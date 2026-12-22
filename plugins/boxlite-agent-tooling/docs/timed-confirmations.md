@@ -27,11 +27,7 @@ Use all five fields in order on one line. The hook checks the visible question o
 
 > Recommendation — Review one decision at a time | Why — Later choices depend on earlier answers. | Trade-off — More round trips | Source — [Spec Kit](https://raw.githubusercontent.com/github/spec-kit/b99507125d854013ce545171d85d563da5be76cc/templates/commands/clarify.md) | Question — Should we review one decision at a time?
 
-Separate labels from values with ` — ` and fields with ` | `. Use one language for all labels.
-
-```text
-建议 — 方案 | 理由 — 项目需求。 | 取舍 — 代价 | 来源 — [项目](URL) | 问题 — 具体问题？
-```
+Keep the English labels shown above. Separate labels from values with ` — ` and fields with ` | `.
 
 Missing, empty, repeated or reordered fields trigger the research prompt. If the session is ambiguous, use the hook's scoped command.
 

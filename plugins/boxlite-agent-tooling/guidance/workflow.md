@@ -139,7 +139,6 @@ Scope:
 
 ```text
 Recommendation — option | Why — local fit. | Trade-off — cost | Source — [Project](URL) | Question — Exact ask?
-建议 — 方案 | 理由 — 项目需求。 | 取舍 — 代价 | 来源 — [项目](URL) | 问题 — 具体问题？
 ```
 
 - Preserve required decisions and deadlines. If research fails, report the gap and keep approvals pending.

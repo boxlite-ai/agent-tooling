@@ -35,10 +35,7 @@ def read_sources(pairs):
     print(json.dumps(batch))
 
 
-LABELS = (
-    ("Recommendation", "Why", "Trade-off", "Source", "Question"),
-    ("建议", "理由", "取舍", "来源", "问题"),
-)
+LABELS = ("Recommendation", "Why", "Trade-off", "Source", "Question")
 LINK = re.compile(r"\[([^\[\]]+)\]\((https://[^\s()]+)\)")
 
 
@@ -47,7 +44,7 @@ def supported(text, reads):
         return False
     # The exact ask can itself contain a pipe, e.g. a shell pipeline.
     fields = [part.partition(" — ") for part in text.split(" | ", 4)]
-    if tuple(label for label, _, _ in fields) not in LABELS:
+    if tuple(label for label, _, _ in fields) != LABELS:
         return False
     values = [value.strip() for _, _, value in fields]
     if not all(re.search(r"\w", value) for value in values):
