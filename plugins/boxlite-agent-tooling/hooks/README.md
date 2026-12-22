@@ -62,12 +62,12 @@ flowchart LR
     edit["Repository edit"]
     route["Match PreToolUse<br/>in the host manifest"]
     gate["preflight-design-doc.sh"]
-    valid{"Readable design<br/>bound to this branch?"}
+    valid{"Every managed target<br/>has design approval?"}
     allow["Continue edit"]
-    deny["Block with registration steps"]
+    deny["Identify the blocked worktree<br/>and recovery steps"]
     edit dispatch@-->|"Tool call"| route
     route invoke@-->|"JSON on stdin"| gate
-    gate check@-->|"Check binding"| valid
+    gate check@-->|"Resolve owners and check installations"| valid
     valid accept@-->|"Yes"| allow
     valid reject@-->|"No"| deny
 ```

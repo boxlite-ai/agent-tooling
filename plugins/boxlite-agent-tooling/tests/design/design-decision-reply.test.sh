@@ -62,6 +62,7 @@ fresh() {
   generation=$((generation+1))
   repo="$scratch/repo-$generation"
   git init -q -b feature "$repo"
+  bash "$plugin/tests/design/fixtures/install-tooling.sh" "$repo"
   git -C "$repo" -c core.hooksPath=/dev/null -c user.name=test -c user.email=test@example.invalid \
     commit -qm fixture --allow-empty
   export CLAUDE_PROJECT_DIR="$repo"

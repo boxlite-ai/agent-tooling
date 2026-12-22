@@ -162,6 +162,7 @@ blocked_edit() { # repo session -> the design gate's exit status for an edit
         bash "$plugin/.agents/hooks/preflight-design-doc.sh" >/dev/null 2>&1)
 }
 repo="$(new_repo gateblock)"
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$repo" || exit 1
 blocked_edit "$repo" session; rc=$?
 check_eq 'an edit without a registered design is blocked' "$rc" 2
 out="$(stop "$repo")"

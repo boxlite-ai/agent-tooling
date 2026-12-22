@@ -273,9 +273,26 @@ Commit/push criteria compare the diff with authenticated `design-doc.sh show` ou
 
 ### Editor scope
 
-`.agents/lib/edit-scope.sh` exempts only targets outside every worktree/Git directory at both named and symlink-resolved locations.
+[The edit hook](../.agents/hooks/preflight-design-doc.sh) checks each distinct managed target worktree once per request. The tool directory anchors relative paths.
 
-- A directory without `.git` counts as outside; relative cwd, `~`, dot segments, dangling links, or unparseable targets retain the gate.
+For example, a patch from A moves a file between linked worktrees B and C. Their shared installation provides one revision. Each branch needs its own approval.
+
+```text
+patch → source in B and destination in C → check B → check C → allow
+                                             ↓          ↓
+                                         block in B  block in C
+```
+
+- [Target resolution](../.agents/lib/edit_scope.py) follows links, checks their locations and destinations, and finds the nearest worktree for new files.
+- The hook clears repository-local Git variables and asks Git for each target’s common directory.
+- Linked worktrees share the [installed revision](../scripts/install.sh) under `agent-tooling/current` in that directory. Editing needs no separate installation in a linked worktree.
+- The host checks the cached checkout offline and runs its own verifier. The commit and push gates still check each worktree’s Git hook configuration.
+- With neither a local `.agent-tooling` directory nor a shared `agent-tooling` cache, a repository is unmanaged. The hook skips it without fetching a design or creating recovery files.
+- Unmanaged targets and paths outside repositories leave the other checks intact. A mixed patch requires approval in each managed worktree.
+- An incomplete installation, invalid local profile or conflicting hold blocks the edit. Repair the named installation before retrying.
+- Missing targets in the payload, uncertain ownership, link loops and Git metadata block the request.
+- On denial, complete registration or review in the named worktree. Only the matching session in that checkout can answer a pending decision.
+- Retry the whole edit after recovery. A human overrule covers only the corresponding worktree and design.
 - Shell commands, other clients, and arbitrary MCP writers remain outside this hook; workflow design requirements still apply.
 - Shell execution retains host permissions and independent Git/PR checks; no research-command allowlist applies.
 

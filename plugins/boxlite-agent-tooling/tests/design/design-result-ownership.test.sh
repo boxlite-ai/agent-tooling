@@ -8,6 +8,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/repo" "$scratch/bin"
 git -C "$scratch/repo" init -q
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$scratch/repo" || exit 1
 git -C "$scratch/repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false \
   -c user.name=fixture -c user.email=fixture@example.invalid \
   commit -qm initial --allow-empty

@@ -27,6 +27,7 @@ class OwnedWorker(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         self.git("init", "-q", "-b", "fixture")
+        subprocess.run(["bash", str(PLUGIN / "tests/design/fixtures/install-tooling.sh"), str(self.repo)], check=True)
         (self.repo / "source.txt").write_text("tracked evidence\n")
         (self.repo / "untracked-secret").write_text("private canary")
         self.git("add", "source.txt")

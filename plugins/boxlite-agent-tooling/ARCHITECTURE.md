@@ -30,7 +30,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Auditor/advisor start, tool, stop | `.agents/hooks/audit-deadline.sh` | Publish native dossier-worker ownership, enforce deadlines, and clean up owned tasks. |
 | Design auditor/advisor tools | `.agents/hooks/audit-privacy.sh` | Reject recognizable personal identifiers and key requests; see [privacy limits](docs/design-and-pr-gates.md#audit-rule-ownership). |
 | Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | [Launch the assigned reviewer](docs/design-and-pr-gates.md#result-ownership) automatically. Own the broker, bounded collection and publication within 10,120 seconds. |
-| Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Require current design authority, with exceptions for outside targets and [owned auditor reports](docs/design-and-pr-gates.md#auditor-report-writes). |
+| Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Check [each managed target worktree](docs/design-and-pr-gates.md#editor-scope). Skip unmanaged repositories, outside paths and exact assigned auditor reports. |
 | Commit/push `PreToolUse` | `.agents/hooks/preflight-commit-push.sh` | Delegate to installed Git gates; deny with an explicit next action. A leftover `.claude/.last-audit*.json` blocks agent commits and pushes; the denial names the `rm` command. |
 | GitHub/PR shell `PreToolUse` | `.agents/hooks/preflight-pr-review.sh` | Check writing, privacy, design, description, size, and human review acknowledgment. |
 | PR body file | `scripts/gh-pr.sh` | Run the same PR checks and publish the checked snapshot over stdin. |
@@ -142,7 +142,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | --- | --- |
 | Verdict | Gates never author verdicts; consumed PASS/advisories stay out of model input; advisories reach humans only. |
 | Turn | Never judge a message twice; stale/parked evidence cannot approve later claims; incomplete refresh cannot erase failure. |
-| Design | Editor/patch edits require live PASS plus advice or human overrule; only authenticated reply routes record choices. |
+| Design | Linked worktrees share an installation. Each managed target needs its own live PASS plus advice or a human overrule. Only authenticated reply routes record choices. |
 | Git | Humans remain exempt; receipts bind parent/tree; session/plugin version disagreement requires reload. |
 | Retry | Timeouts permit reflected review, never approval; preserve failed cycles and candidate-bound execution proof. |
 | Override | `.agents/lib/auditor-override-state.sh` records `OVERRIDDEN BY USER`, never PASS, prompt-scoped and ≤1 hour. |

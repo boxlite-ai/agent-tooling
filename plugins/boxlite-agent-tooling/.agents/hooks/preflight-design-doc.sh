@@ -7,11 +7,13 @@
 # Native tool names/denials: openai/codex codex-rs/hooks/src/events/pre_tool_use.rs:30-44.
 set -uo pipefail
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+owner=''
 deny() {
+  [[ -z "$owner" ]] || printf 'design-doc: continue in target worktree %q\n' "$owner" >&2
   printf 'design-doc: %s\n' "$1" >&2
   exit 2
 }
-for dependency in jq perl git curl; do
+for dependency in jq perl git curl python3; do
   command -v "$dependency" >/dev/null 2>&1 || deny "required command missing: $dependency"
 done
 payload="$(head -c 1048577)"
@@ -27,25 +29,28 @@ cwd="$(hook_payload_workdir "$payload" "${CLAUDE_PROJECT_DIR:-$PWD}")" \
   || deny 'invalid working directory'
 [[ -d "$cwd" ]] || deny 'working directory is unavailable'
 
-# shellcheck source=../lib/edit-scope.sh
-source "$plugin_root/.agents/lib/edit-scope.sh" || deny 'edit scope library unavailable'
+# shellcheck source=../lib/git-environment.sh
+source "$plugin_root/.agents/lib/git-environment.sh" || deny 'Git environment helper unavailable'
+tooling_git_clear_repository_environment || deny 'cannot isolate Git worktree discovery'
 # Editor paths or apply_patch file headers (openai/codex codex-rs/apply-patch/src/parser.rs:39-42);
 # Codex passes the patch as tool_input.command (codex-rs/core/src/hook_runtime.rs:233-234).
-# A path holding a newline or NUL cannot be listed, so it keeps the gate; \A and \z
-# anchor the whole path, where jq's $ would also match before a final newline.
-targets="$(jq -r --arg tool "$tool" '
+# Keep even empty headers until validation so no target can drop out of a patch.
+targets="$(jq -er --arg tool "$tool" '
   (if $tool == "apply_patch" then
      [.tool_input.command | strings | splits("\n")
-      | capture("^\\s*\\*\\*\\* (?:(?:Add|Delete|Update) File|Move to): (?<path>.*\\S)").path]
+      | capture("^\\s*\\*\\*\\* (?:(?:Add|Delete|Update) File|Move to):(?<path>.*)").path
+      | if startswith(" ") then .[1:] | sub("\\s+\\z"; "") else "" end]
    elif $tool == "NotebookEdit" then [.tool_input.notebook_path]
    else [.tool_input.file_path] end)
-  | select(length > 0 and all(.[]; type == "string" and test("\\A[^\n\u0000]+\\z"))) | .[]' \
-  <<<"$payload")" || targets=''
-# Scratch, memory and plan files are not repository code, so they need no design doc.
-if edit_scope_outside_repositories "$cwd" "$targets"; then
-  exit 0
-fi
+  | select(length > 0 and all(.[]; type == "string" and test("\\A[^\r\n\u0000]+\\z"))) | .[]' \
+  <<<"$payload")" || deny 'missing or invalid edit targets'
+owners="$(python3 -I -X utf8 "$plugin_root/.agents/lib/edit_scope.py" "$cwd" <<<"$targets")" \
+  || deny 'cannot determine target worktrees'
+# No managed targets. Leave unrelated projects untouched, including their state directories.
+[[ -n "$owners" ]] || exit 0
 
+# shellcheck source=../lib/tooling-profile.sh
+source "$plugin_root/.agents/lib/tooling-profile.sh" || deny 'installation checks unavailable'
 # shellcheck source=../lib/verdict-audit-state.sh
 source "$plugin_root/.agents/lib/verdict-audit-state.sh" || deny 'state library unavailable'
 # shellcheck source=../lib/audit-report-scope.sh
@@ -59,9 +64,6 @@ source "$plugin_root/.agents/lib/reply-summary.sh" || deny 'writing checks unava
 source "$plugin_root/.agents/lib/concise-writing.sh" || deny 'summary check unavailable'
 # shellcheck source=../lib/design-doc.sh
 source "$plugin_root/.agents/lib/design-doc.sh" || deny 'document verifier unavailable'
-status=0
-request="$(design_doc_binding edit "$cwd")" || status=$?
-(( status != 0 )) || exit 0
 # shellcheck source=../lib/subagent.sh
 source "$plugin_root/.agents/lib/subagent.sh" || deny 'prompt loader unavailable'
 # shellcheck source=../lib/user-question.sh
@@ -70,24 +72,13 @@ source "$plugin_root/.agents/lib/user-question.sh" || deny 'question library una
 # can continue the turn once (scripts/continue-workflow.sh). Human-choice denials
 # record nothing. A failed write never changes the denial.
 record_agent_block() {  # reason
-  local root branch scope
-  root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || return 0
-  root="$(cd "$root" && pwd -P)" || return 0
+  local root="$owner" branch scope
   branch="$(git -C "$root" symbolic-ref --quiet --short HEAD 2>/dev/null)" || return 0
   scope="$(verdict_audit_scope_from_hook_payload "$payload" "$root" 2>/dev/null)" || return 0
   mkdir -p "$root/.agents/state" 2>/dev/null || return 0
   jq -nc --arg branch "$branch" --arg reason "$1" '{branch:$branch,reason:$reason}' \
     | verdict_audit_write_atomic "$root/.agents/state/design-gate-block-$scope.json" 2>/dev/null || :
 }
-if (( status != 3 )); then
-  instruction="$(subagent_prompt design/design-required "$plugin_root" "plugin_root=$plugin_root")" \
-    || deny 'design instruction unavailable'
-  record_agent_block design-required
-  deny "$instruction"
-fi
-# The design is bound and readable, but no audit PASS matches its content yet.
-jq -e 'type == "object"' <<<"$request" >/dev/null 2>&1 || deny 'audit request unreadable'
-[[ "$(jq -r '.running // false' <<<"$request")" != true ]] || deny 'The assigned design worker is running; wait for the current Bash action.'
 listed() { jq -r --arg key "$1" '.[$key][] | "- " + .' <<<"$request"; }
 session="$(jq -r '.session_id // "" | strings' <<<"$payload")" || session=''
 
@@ -110,13 +101,13 @@ design_decision() {
   case "$(jq -r .status <<<"$decision")" in
     accepted)
       if ! choice="$(user_question design-choice "$plugin_root" "$decision")" \
-         || ! design_doc_binding decide "$cwd" "$choice" >/dev/null \
+         || ! design_doc_binding decide "$owner" "$choice" >/dev/null \
          || ! timed_user_prompt consume "$decisions" "$(jq -r .id <<<"$decision")" >/dev/null; then
         deny 'the design decision could not be applied'
       fi
       status=0
-      request="$(design_doc_binding edit "$cwd")" || status=$?
-      (( status != 0 )) || exit 0
+      request="$(design_doc_binding edit "$owner")" || status=$?
+      (( status != 0 )) || return 0
       (( status == 3 )) || deny 'audit request unreadable' ;;
     expired)
       approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
@@ -137,40 +128,69 @@ design_decision() {
       deny "$decision" ;;
   esac
 }
-[[ "$(jq -r .blocked <<<"$request")" != true ]] || design_decision
-if [[ "$(jq -r '.shrink_pending // false' <<<"$request")" == true ]]; then
-  message="$(user_question render "$plugin_root" design/audit-shrink)" || deny 'shrink instruction unavailable'
+
+# A successful approval or overrule only clears this owner. Keep the report
+# exception above scoped to the invoking task and the complete target list.
+while IFS= read -r record <&3; do
+  # A fixed revision prefix keeps spaces and tabs in the worktree path intact.
+  revision="${record%% *}"
+  owner="${record#* }"
+  profile="$owner/.agent-tooling/profile.json"
+  if [[ -e "$profile" ]]; then
+    tooling_profile_read "$profile" || deny "repair agent-tooling: $tooling_profile_error"
+  fi
+  tooling_hold_read "$owner/.agent-tooling/hold" || deny "repair agent-tooling: $tooling_profile_error"
+  [[ -z "$hold_sha" || "$hold_sha" == "$revision" ]] || deny 'repair agent-tooling: hold revision is not installed'
+  status=0
+  request="$(design_doc_binding edit "$owner")" || status=$?
+  (( status != 0 )) || continue
+  if (( status != 3 )); then
+    instruction="$(subagent_prompt design/design-required "$plugin_root" "plugin_root=$plugin_root")" \
+      || deny 'design instruction unavailable'
+    record_agent_block design-required
+    deny "$instruction"
+  fi
+  # The design is bound and readable, but no audit PASS matches its content yet.
+  jq -e 'type == "object"' <<<"$request" >/dev/null 2>&1 || deny 'audit request unreadable'
+  [[ "$(jq -r '.running // false' <<<"$request")" != true ]] || deny 'The assigned design worker is running; wait for the current Bash action.'
+  if [[ "$(jq -r .blocked <<<"$request")" == true ]]; then
+    design_decision
+    (( status != 0 )) || continue
+  fi
+  if [[ "$(jq -r '.shrink_pending // false' <<<"$request")" == true ]]; then
+    message="$(user_question render "$plugin_root" design/audit-shrink)" || deny 'shrink instruction unavailable'
+    deny "$message"
+  fi
+  if [[ "$(jq -r .redesign <<<"$request")" == true ]]; then
+    approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
+    message="$(user_question render "$plugin_root" design/audit-redesign "approval=$approval")" \
+      || deny 'redesign instruction unavailable'
+    deny "$message"
+  fi
+  if [[ "$(jq -r .reflection_due <<<"$request")" == true ]]; then
+    message="$(subagent_prompt design/audit-reflect "$plugin_root" "plugin_root=$plugin_root" \
+      "history_hash=$(jq -r .history_hash <<<"$request")" "failure_ids=$(jq -c .failure_ids <<<"$request")" \
+      "findings=$(listed open_findings)")" || deny 'audit instruction unavailable'
+    record_agent_block reflection-due
+    deny "$message"
+  fi
+  # Result publication belongs to the fixed host-owned action, not native subagents.
+  instruction="$(subagent_prompt design/worker-required "$plugin_root" "plugin_root=$plugin_root")" \
+    || deny 'design worker instruction unavailable'
+  if [[ "$(jq -r .advice_due <<<"$request")" == true ]]; then
+    message="$(user_question render "$plugin_root" design/advice-required \
+      "verdict=$(jq -r .verdict <<<"$request")" "advisories=$(listed advisories)" "instruction=$instruction")" \
+      || deny 'advice instruction unavailable'
+    block_reason='advice-due'
+  elif [[ -n "$(listed findings)" ]]; then
+    message="$(subagent_prompt design/audit-failed "$plugin_root" "findings=$(listed findings)" \
+      "advice=$(listed advice)" "instruction=$instruction")" || deny 'audit instruction unavailable'
+    block_reason='audit-failed'
+  else
+    message="$(subagent_prompt design/audit-required "$plugin_root" "instruction=$instruction")" \
+      || deny 'audit instruction unavailable'
+    block_reason='audit-required'
+  fi
+  record_agent_block "$block_reason"
   deny "$message"
-fi
-if [[ "$(jq -r .redesign <<<"$request")" == true ]]; then
-  approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
-  message="$(user_question render "$plugin_root" design/audit-redesign "approval=$approval")" \
-    || deny 'redesign instruction unavailable'
-  deny "$message"
-fi
-if [[ "$(jq -r .reflection_due <<<"$request")" == true ]]; then
-  message="$(subagent_prompt design/audit-reflect "$plugin_root" "plugin_root=$plugin_root" \
-    "history_hash=$(jq -r .history_hash <<<"$request")" "failure_ids=$(jq -c .failure_ids <<<"$request")" \
-    "findings=$(listed open_findings)")" || deny 'audit instruction unavailable'
-  record_agent_block reflection-due
-  deny "$message"
-fi
-# Result publication belongs to the fixed host-owned action, not native subagents.
-instruction="$(subagent_prompt design/worker-required "$plugin_root" "plugin_root=$plugin_root")" \
-  || deny 'design worker instruction unavailable'
-if [[ "$(jq -r .advice_due <<<"$request")" == true ]]; then
-  message="$(user_question render "$plugin_root" design/advice-required \
-    "verdict=$(jq -r .verdict <<<"$request")" "advisories=$(listed advisories)" "instruction=$instruction")" \
-    || deny 'advice instruction unavailable'
-  block_reason=advice-due
-elif [[ -n "$(listed findings)" ]]; then
-  message="$(subagent_prompt design/audit-failed "$plugin_root" "findings=$(listed findings)" \
-    "advice=$(listed advice)" "instruction=$instruction")" || deny 'audit instruction unavailable'
-  block_reason=audit-failed
-else
-  message="$(subagent_prompt design/audit-required "$plugin_root" "instruction=$instruction")" \
-    || deny 'audit instruction unavailable'
-  block_reason=audit-required
-fi
-record_agent_block "$block_reason"
-deny "$message"
+done 3<<<"$owners"
