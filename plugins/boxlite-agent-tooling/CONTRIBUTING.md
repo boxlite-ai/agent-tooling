@@ -10,7 +10,8 @@ Use canonical skills and policies, register designs before code, validate affect
 
 | Guidance | Owner |
 | --- | --- |
-| Research/design | [boxlite-design-doc](.agents/skills/boxlite-design-doc/SKILL.md); [issue template](../../.github/ISSUE_TEMPLATE/design.md) |
+| Source checks and option comparison | [boxlite-research](.agents/skills/boxlite-research/SKILL.md) |
+| Design searches, log, outline and registration | [boxlite-design-doc](.agents/skills/boxlite-design-doc/SKILL.md), [issue template](../../.github/ISSUE_TEMPLATE/design.md) |
 | Design review | [Criteria](.agents/prompts/audit/design-criteria.md), [outline](.agents/prompts/audit/design-outline.md), [auditor](.claude/agents/design-auditor.md) |
 | Design advice/privacy | [Advice task](.agents/prompts/audit/design-advice-task.md), [advisor](.claude/agents/design-advisor.md), [probe privacy](.agents/prompts/audit/probe-privacy.md) |
 | Size, stacks, docs, disclosure, verification | [Shared workflow](guidance/workflow.md#workflow) |

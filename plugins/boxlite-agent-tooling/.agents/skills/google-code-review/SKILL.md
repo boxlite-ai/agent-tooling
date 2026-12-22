@@ -10,7 +10,7 @@ Apply Google's review guidance to the assigned change; preserve the caller's sco
 
 1. Read the standard, coverage, and navigation references below before reviewing.
 2. Establish intent and constraints; inspect the main changes first, then every assigned file in its surrounding context.
-3. Compare viable designs using `boxlite-design-doc`'s option-selection principles; weigh technical evidence over personal preference.
+3. Apply `boxlite-research` to compare viable designs. Weigh technical evidence over personal preference.
 4. Support findings with source locations, triggering conditions, and consequences; distinguish required changes from optional improvements.
 5. Use the caller's required review format; report incomplete coverage and missing evidence explicitly.
 
@@ -36,7 +36,7 @@ Repository and caller requirements govern where upstream process advice differs.
 | Upstream convention | Local application |
 | --- | --- |
 | Google style guides | Use the repository's style rules; consult Google guidance only where compatible. |
-| Equally valid designs | Apply the design skill's selection principles first; respect the author's preference among equally supported remaining options. |
+| Equally valid designs | Respect the author's preference among options equally supported by the evidence. |
 | Early feedback or partial review | Complete the assigned audit scope, even after a blocker; report any unchecked required area using the caller's contract. |
 | LGTM with unresolved work or emergencies | Never waive required evidence, security checks, approvals, or blocking findings. |
 | Comment labels and teaching | Preserve the caller's severity and output format; personal preferences and purely educational points remain nonblocking. |

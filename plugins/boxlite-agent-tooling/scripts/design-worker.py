@@ -17,6 +17,7 @@ import time
 import uuid
 
 PLUGIN = Path(__file__).resolve().parent.parent
+REVIEW_SKILLS = ("boxlite-research", "boxlite-design-doc", "boxlite-writing", "boxlite-clean-code")
 sys.dont_write_bytecode = True
 
 
@@ -379,11 +380,10 @@ def task_text(captured, role, deadline, research):
         raise ValueError("incompatible design reviewer specification")
     spec = spec.replace("{{audit_input_v1}}", description)
     rules = spec + "\n\n" + "\n\n".join(sections) + "\n\n" + (prompts / "probe-privacy.md").read_text()
-    for skill in ("boxlite-design-doc", "boxlite-writing", "boxlite-clean-code"):
+    # Isolated reviewers cannot discover skills. Embed the same standards we pin.
+    for skill in REVIEW_SKILLS:
         rules += "\n\nAssigned standard " + skill + ":\n" + (PLUGIN / ".agents/skills" / skill / "SKILL.md").read_text()
-    # The worker cannot read plugin files, so policies the criteria name are inlined.
     rules += "\n\nAssigned guidance visuals.md:\n" + (PLUGIN / "guidance/visuals.md").read_text()
-    rules = rules.replace("{{plugin_root}}/skills/boxlite-design-doc/SKILL.md", "the assigned design standard above")
     rules = rules.replace("{{plugin_root}}/guidance/visuals.md", "the assigned guidance visuals.md below")
     template = (prompts / ("design-task.md" if role == "auditor" else "design-advice-task.md")).read_text()
     run_input = template.partition("# This run")[2]
@@ -469,8 +469,7 @@ def run(root, host, phase):
         pins += list((PLUGIN / ".agents/prompts/audit").glob("design-*.md"))
         pins += [PLUGIN / ".agents/prompts/audit" / name for name in ("deadline-policy.md", "probe-privacy.md")]
         pins += list((PLUGIN / ".claude/agents").glob("design-*.md"))
-        pins += [PLUGIN / ".agents/skills" / skill / "SKILL.md" for skill in
-                 ("boxlite-design-doc", "boxlite-writing", "boxlite-clean-code")]
+        pins += [PLUGIN / ".agents/skills" / skill / "SKILL.md" for skill in REVIEW_SKILLS]
         pins.append(PLUGIN / "guidance/visuals.md")
         installed = {str(path): file_hash(path) for path in pins}
         if installed[str(policy_path)] != policy_hash:

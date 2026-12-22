@@ -134,14 +134,6 @@ Scope:
 
 ### Communication
 
-- Before asking, resolve discoverable facts. Research current public projects and primary sources, respecting privacy and offline instructions. Memory alone never qualifies.
-- Set `plugin_root` to the installed plugin directory. From the checkout, run `bash "$plugin_root/scripts/question-research.sh" 'Exact ask?' 'URL'` with all decision and public HTTPS source pairs. Read them and compare alternatives.
-- Use one line per visible decision. Keep the labels, separators, source URL and exact ask.
-
-```text
-Recommendation — option | Why — local fit. | Trade-off — cost | Source — [Project](URL) | Question — Exact ask?
-```
-
-- Preserve required decisions and deadlines. If research fails, report the gap and keep approvals pending.
+- Apply the `boxlite-research` skill before asking decision questions.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.

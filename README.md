@@ -137,7 +137,8 @@ Ask your agent to work normally. Hooks check supported actions as they happen an
 
 | Task | Entry point |
 | --- | --- |
-| Research and write a design before coding | Use `boxlite-design-doc`. |
+| Compare approaches or recommend an option before asking | [boxlite-research](plugins/boxlite-agent-tooling/.agents/skills/boxlite-research/SKILL.md) |
+| Research and write a design before coding | [boxlite-design-doc](plugins/boxlite-agent-tooling/.agents/skills/boxlite-design-doc/SKILL.md) |
 | Implement, refactor, or review maintainability | [boxlite-clean-code](plugins/boxlite-agent-tooling/.agents/skills/boxlite-clean-code/SKILL.md) |
 | Review code with Google's engineering practices | [google-code-review](plugins/boxlite-agent-tooling/.agents/skills/google-code-review/SKILL.md) |
 | Write or shorten a reply, document, or PR description as structured output | [boxlite-writing](plugins/boxlite-agent-tooling/.agents/skills/boxlite-writing/SKILL.md) |

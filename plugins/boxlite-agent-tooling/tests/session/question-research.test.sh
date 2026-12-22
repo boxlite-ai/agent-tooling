@@ -85,6 +85,7 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   grep -q -- "--scope $host git-" "$scratch/err"
   grep -q '^## Research before asking$' "$scratch/err"
   grep -q '^### Research$' "$scratch/err"
+  grep -Fq 'boxlite-research' "$scratch/err"
   grep -q '^### Response$' "$scratch/err"
   grep -q '^### Missing evidence$' "$scratch/err"
   # One response template must work across all three routes.
@@ -197,6 +198,6 @@ for suffix in '' " Review body SHA-256 $(printf '%064d' 0)."; do
     exit 1
   fi
 done
-[[ "$instruction" == *'Research first.'*'Recommendation | Why | Trade-off | Source | Question'* ]]
+[[ "$instruction" == *'boxlite-research'*'Recommendation | Why | Trade-off | Source | Question'* ]]
 [[ "$instruction" == *"reviewed: $(jq -r .id <<<"$request")"* ]]
 echo 'PASS research guidance fits the typed PR acknowledgment budget'

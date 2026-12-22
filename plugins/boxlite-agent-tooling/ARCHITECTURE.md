@@ -231,7 +231,8 @@ Git, curl, Bash, proof subprocesses, and sanitized rendering share the restored 
 | Skill | Owns |
 | --- | --- |
 | `boxlite-writing`, `boxlite-pr-preparation` | Writing policy; inspect/illustrate/write/verify PR preparation, with core tables inline. |
-| `boxlite-design-doc` | Research, options, outline, pre-code gate; complex sources use distill without dropping evidence. |
+| `boxlite-research` | Source checks, evidence comparison and recommendations for designs and decision questions. |
+| `boxlite-design-doc` | Design search requirements, bug history, research log, outline and pre-code gate. |
 | `boxlite-clean-code`, `google-code-review` | Coding/refactoring principles and repository-subordinate attributed review guidance. |
 | `boxlite-shell-engineering` | Shell I/O, portability, state, verification; topic-indexed complete licensed references. |
 | `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, `ui-check.mjs` (pinned axe, screenshots, focus); licensed copies plus own-words notes. |

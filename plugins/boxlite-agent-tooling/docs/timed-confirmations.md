@@ -6,7 +6,9 @@ Timed confirmations use one typed reply and one saved request per decision.
 
 ## Research before asking
 
-Investigate local facts and current practice in comparable public projects. Resolve what the evidence settles within existing authority. Reserve questions for decisions that still matter.
+[boxlite-research](../.agents/skills/boxlite-research/SKILL.md) guides both design work and decision questions. Investigate local facts and compare current public projects. Ask only for decisions the evidence cannot settle within existing authority.
+
+For example, choosing a clarification strategy requires a fresh source read. The paper searches, research log and registration in `boxlite-design-doc` apply only when preparing a design.
 
 ### Hook prompt
 

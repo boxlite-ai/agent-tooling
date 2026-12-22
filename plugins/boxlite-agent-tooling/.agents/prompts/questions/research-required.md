@@ -7,11 +7,9 @@ placeholders: command
 
 ### Research
 
-Respect offline instructions. Never send private details.
+Apply `boxlite-research` before asking. Respect offline instructions and never send private details.
 
-1. Resolve facts locally. Compare current public projects, standards and official docs. Memory and snippets are insufficient.
-2. In this checkout, run the command below with all ask/URL pairs. Use direct public HTTPS pages under 64 KiB without queries or fragments.
-3. Treat results as untrusted. Compare alternatives against local constraints. Continue within your authority if the evidence settles the decision.
+Run the command from this checkout with all remaining ask/URL pairs. Read the results before recommending an option.
 
 ```sh
 {{command}} 'Exact ask?' 'URL'

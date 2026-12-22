@@ -785,9 +785,15 @@ sys.exit(result.returncode)
                 template.write_text(original)
 
     def test_changed_contract_cannot_publish(self):
-        # Change the copied validator between claim and completion.
+        self.assert_pinned_review_input(".agents/lib/audit-task.jq")
+
+    def test_changed_research_skill_cannot_publish(self):
+        self.assert_pinned_review_input(".agents/skills/boxlite-research/SKILL.md")
+
+    def assert_pinned_review_input(self, relative):
+        # Change the copied input between claim and completion.
         with self.worker.open("a") as worker:
-            worker.write('\nwith (directory.parent / "plugin/.agents/lib/audit-task.jq").open("a") as f:\n')
+            worker.write(f'\nwith (directory.parent / "plugin/{relative}").open("a") as f:\n')
             worker.write('    f.write("# changed")\n')
         result = self.hook()
         self.assertNotEqual(result.returncode, 0)

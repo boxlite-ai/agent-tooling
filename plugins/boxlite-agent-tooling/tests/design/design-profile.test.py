@@ -61,7 +61,13 @@ class Profiles(unittest.TestCase):
         audit = worker.task_text(captured, "auditor", 0, []).split("# This run")[0]
         captured["request"] = {"verdict": "PASS", "findings": [], "advisories": []}
         advice = worker.task_text(captured, "advisor", 0, []).split("# This run")[0]
-        research = audit.split("Assigned standard boxlite-design-doc:")[1].split("## Design")[0]
+        for task in (audit, advice):
+            for skill in ("boxlite-design-doc", "boxlite-research"):
+                standard = (PLUGIN / ".agents/skills" / skill / "SKILL.md").read_text()
+                self.assertEqual(task.count(standard), 1)
+            self.assertNotIn("{{plugin_root}}", task)
+        research = audit.split("Assigned standard boxlite-design-doc:")[1].split("\n## Design\n")[0]
+        self.assertIn("boxlite-research", research)
         for rule in ("Bug history (fixes only)", "mixed changes", "Git history",
                      "open and closed issues", "reverts", "Problem or Lessons"):
             with self.subTest(rule=rule):
