@@ -128,6 +128,8 @@ Shell owners release locks on EXIT/INT/TERM; SIGKILL may prevent cleanup; no hot
 | Consumer adoption | Run `.agent-tooling/install.sh`, refresh host plugin, then reload/start a new task. |
 | Verification | Separately check recorded revision, worktree hook path, managed guidance, and installed version; preserve holds/unrelated edits. |
 
+Host parity checks seven version fields. Include the OMP `package.json` in the release search to verify the eighth.
+
 Installers never rewrite tracked loaders; a breaking release follows [the upgrade steps](../../../README.md#upgrade-across-a-breaking-release).
 
 Check Claude installation by exact `projectPath`; updating one linked worktree can leave another stale.
