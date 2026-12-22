@@ -129,7 +129,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | --- | --- |
 | Turn dossier | Branch, HEAD, tree, generation, session, epoch; stale/mismatched evidence discards into fresh detection. |
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
-| Receipt | Parent, tree, subject; never diff hash alone. |
+| Receipt | Match one commit by parent, tree, subject and API base. A session handoff also requires a current prompt and clear push history. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
 | Design disclosure | One reviewer, host session, destination profile, exact review inputs and frozen source. Expiry or mismatch blocks private launch. |
 | Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
@@ -216,6 +216,7 @@ Claude/Copilot use `skills` and `agents` aliases. Host parity checks Codex's can
 | `.agents/lib/shell-scan.sh` | `.agents/hooks/preflight-commit-push.sh`, `.agents/hooks/preflight-pr-review.sh`, `.agents/hooks/preflight-design-worker.sh` | Splits shell source into simple commands without running it. |
 | `.agents/lib/pr-watch-attachment.jq` | `.agents/hooks/post-remote-write-watch.sh`, `.agents/watch/pr-watch-attach.sh` | Pre-push attachment manifest schema. |
 | `.githooks/hook-lib.sh` | Git hooks | Delegated commit/push gate call and the sync-then-chain step. |
+| `.agents/lib/audit-reflection-gate.sh` | Pre-push, commit/push preflight and headless auditor | Git history uses the physical root, session, branch (`HEAD` when detached) and gate. The prompt epoch checks freshness separately. |
 | `.agents/lib/commit-push-evidence.sh` | Pre-push and headless commit/push auditor | Complete-source checks and identical sanitized push rendering; see [published-main merges](.githooks/README.md#published-main-merges). |
 
 `scripts/push-merge-evidence.py --publish` owns optional receiving-service proof, committed-tree evidence, shared sanitized rendering, and atomic endpoint replacement under one deadline and process lifetime.
