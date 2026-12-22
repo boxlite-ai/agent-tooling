@@ -3,7 +3,7 @@ name: ask-once
 used-by: .agents/lib/user-question.sh
 placeholders: question, fallback
 ---
-Ask once in plain text. If already asked, do not repeat.
+Research live sources and cite a recommendation first. Ask once in plain text. Never repeat.
 
 {{question}}
 

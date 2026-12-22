@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=b888da898302-dirty sha256=007661ebe9b7 -->
+<!-- agent-tooling:guidance:begin rev=019dfcecd2f2-dirty sha256=e72560dd66e4 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -185,6 +185,10 @@ Scope:
 
 ### Communication
 
+- Before asking, resolve discoverable facts. Research current public projects and primary sources, respecting privacy and offline instructions. Memory alone never qualifies.
+- Set `plugin_root` to the installed plugin directory. From the checkout, run `bash "$plugin_root/scripts/question-research.sh" 'Exact ask?' 'URL'` with all decision and public HTTPS source pairs. Read them and compare alternatives.
+- In each visible question, write one line like “I recommend X because Y, but Z [source](URL). Exact ask?”
+- Preserve required decisions and deadlines. If research fails, report the gap and keep approvals pending.
 - Apply the `boxlite-writing` skill.
 - Apply `boxlite-pr-preparation` for every PR, including drafts and description edits.
 

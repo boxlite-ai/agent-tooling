@@ -13,6 +13,11 @@ user_question() (  # operation, plugin root, operation arguments
       source "$question_root/.agents/lib/subagent.sh" || return 2
       subagent_prompt "$1" "$question_root" "${@:2}"
       ;;
+    research)
+      local reader
+      printf -v reader '%q' "$question_root/scripts/question-research.sh"
+      user_question render "$question_root" questions/research-required "command=bash $reader${1:-}"
+      ;;
     ask)
       [[ "${1:-}" == *[![:space:]]* ]] || return 2
       user_question render "$question_root" questions/ask-once "question=$1" "fallback=$2"

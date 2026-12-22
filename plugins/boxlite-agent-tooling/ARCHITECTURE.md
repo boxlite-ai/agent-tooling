@@ -21,6 +21,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Event | Script | Contract |
 | --- | --- | --- |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record typed PR replies and revoke old authority. Unchanged audit work may finish as prior evidence. |
+| Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check each [recommendation and source read](docs/timed-confirmations.md#research-before-asking). Deny unsupported calls, replace likely question lines in Claude, or request a corrected final reply. |
 | Typed design decision or disclosure | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. Disclosure also requires the issuing host. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
@@ -36,7 +37,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Remote-write `PostToolUse` | `.agents/hooks/post-remote-write-watch.sh` | Attach successful writes to PR monitoring; after a push, ask for a draft PR on a feature branch without one. |
 | Push `PostToolUse` | `.agents/hooks/post-push-ledger-file.sh` | File unfiled ledger entries for the pushed branch as issues; never block. |
 | Test `PostToolUse`; Claude failure event | `.agents/hooks/record-test-run.sh` | Record supported completed `make test...` results in ignored test-run receipts. |
-| `Stop` | `.agents/hooks/stop-gate.sh` | Check writing, continue timed requests, remind once per work state about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
+| `Stop` | `.agents/hooks/stop-gate.sh` | Check questions and writing, continue timed requests, remind once about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
 | Claude `StopFailure` | `.agents/hooks/record-api-failure.sh` | Record failure kind for `scripts/resume-on-network-error.sh`. |
 | Claude async `StopFailure` | `.agents/hooks/resume-after-api-failure.sh` | Resume eligible interactive failures at most three times per session in ten minutes. |
 
