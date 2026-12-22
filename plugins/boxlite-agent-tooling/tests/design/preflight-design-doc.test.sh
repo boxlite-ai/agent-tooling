@@ -21,7 +21,14 @@ export PATH="$scratch/bin:$PATH" PLUGIN_ROOT="$plugin" CLAUDE_PROJECT_DIR="$scra
 unset GIT_DIR GIT_WORK_TREE GH_HOST GH_REPO
 pass=0 fail=0
 check() { # tool, command, wanted allow|deny
-  check_input "$1" "$(jq -nc --arg command "$2" '{command:$command}')" "$3"
+  local input
+  case "$1" in
+    Write|Edit|MultiEdit) input='{"file_path":"source.py"}' ;;
+    NotebookEdit) input='{"notebook_path":"source.ipynb"}' ;;
+    apply_patch) input='{"command":"*** Begin Patch\n*** Add File: source.py\n+code\n*** End Patch"}' ;;
+    *) input="$(jq -nc --arg command "$2" '{command:$command}')" ;;
+  esac
+  check_input "$1" "$input" "$3"
 }
 check_input() { # tool, tool_input JSON, wanted allow|deny
   local tool="$1" input="$2" want="$3" manifest hook output status denied payload
@@ -351,6 +358,14 @@ said 'another session cannot decide' "$(typed "design-decision: $decision_id Ove
 check Write 'edit source' deny
 said 'a typed first line records the choice' \
   "$(typed "$(printf 'design-decision: %s Overrule the gaps are acceptable\nthanks' "$decision_id")")" 'recorded "'
+# Applying the pending decision only clears the first owner of this patch.
+git init -q "$scratch/unbound" || exit 1
+check_input apply_patch "$(patch_input "*** Begin Patch
+*** Add File: source.py
++code
+*** Add File: $scratch/unbound/other.py
++other
+*** End Patch")" deny
 for tool in Write Edit MultiEdit NotebookEdit apply_patch; do
   check "$tool" 'edit source' allow
 done
