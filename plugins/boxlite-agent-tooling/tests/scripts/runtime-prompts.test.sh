@@ -8,14 +8,14 @@ mkdir -p "$scratch/plugin/.agents" "$scratch/consumer"
 cp -R "$plugin/.agents/lib" "$plugin/.agents/prompts" "$scratch/plugin/.agents/"
 # shellcheck source=../../.agents/lib/user-question.sh
 source "$scratch/plugin/.agents/lib/user-question.sh"
-request='{"id":"0123456789abcdef0123456789abcdef","deadline":123,"spec":{"prefix":"reviewed:","fallback":"keep-draft"}}'
+request='{"id":"0123456789abcdef0123456789abcdef","deadline":123,"spec":{"prefix":"pr-review:","fallback":"keep-draft"}}'
 question="$(user_question instruction "$scratch/plugin" "$request")"
-[[ "$question" == *'reviewed: 0123456789abcdef0123456789abcdef'* ]]
+[[ "$question" == *'Have you reviewed'* ]]
 # Change the shipped template, then call the same production renderer again.
-sed 's/{{label_1}}/Edited choice/' "$plugin/.agents/prompts/questions/timed-question-review.md" \
+sed 's/Have you reviewed/Did you inspect/' "$plugin/.agents/prompts/questions/timed-question-review.md" \
   > "$scratch/plugin/.agents/prompts/questions/timed-question-review.md"
 question="$(user_question instruction "$scratch/plugin" "$request")"
-[[ "$question" == *'Edited choice'* ]]
+[[ "$question" == *'Did you inspect'* && "$question" != *'Have you reviewed'* ]]
 rm "$scratch/plugin/.agents/prompts/questions/timed-question-review.md"
 status=0
 question="$(user_question instruction "$scratch/plugin" "$request" 2>/dev/null)" || status=$?

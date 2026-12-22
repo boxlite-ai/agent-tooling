@@ -6,8 +6,8 @@ def user_question_policy($prefix):
     {
       "pr-size-exception:": {template:"questions/timed-question-size", fallback:"split",
         choices:["Bypass limit", "Split PR"]},
-      "reviewed:": {template:"questions/timed-question-review", fallback:"keep-draft",
-        choices:["Keep draft", "Show diff"]},
+      "pr-review:": {template:"questions/timed-question-review", fallback:"keep-draft",
+        choices:["Keep draft", "Reviewed, proceed"]},
       "design-decision:": {template:"questions/timed-question-design", fallback:"keep-blocked",
         choices:["Redesign", "Reflect again", "Overrule"]}
     }[$prefix]
@@ -24,5 +24,4 @@ def user_question_directive:
 
 def user_question_answer_valid($prefix):
   if $prefix == "design-decision:" then test(user_question_design_pattern)
-  elif $prefix == "reviewed:" then test("\\S")
   else . as $answer | user_question_policy($prefix).choices | index($answer) != null end;

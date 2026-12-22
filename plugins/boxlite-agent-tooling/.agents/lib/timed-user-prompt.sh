@@ -3,7 +3,7 @@
 # JSON on stdout; errors on stderr. No waiting or host UI inside the state lock.
 # shellcheck source-path=SCRIPTDIR
 
-timed_user_prompt() { # operation state-path spec-or-request-id [verbatim-response]
+timed_user_prompt() { # operation state-path spec-or-request-id [response [review-tool-id]]
   local directory library
   directory="$(dirname "$2")"
   [[ -d "$directory" && ! -L "$directory" ]] || return 2
@@ -45,7 +45,7 @@ timed_user_prompt_read() { # path -> current-format JSON, without changing state
     printf 'timed-user-prompt: cannot read request at %s\n' "$1" >&2
     return 2
   }
-  jq -ce 'select(type == "object" and .version == 2)' <<<"${snapshot#*$'\n'}" || {
+  jq -ce 'select(type == "object" and .version == 2 and .spec.prefix != "reviewed:")' <<<"${snapshot#*$'\n'}" || {
     printf 'timed-user-prompt: unsupported request at %s; resolve it before continuing\n' "$1" >&2
     return 2
   }
@@ -61,7 +61,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
   fi
   nonce="$(perl -e 'open my $f, "<", "/dev/urandom" or exit 2;
     read($f, my $bytes, 16) == 16 or exit 2; print unpack("H*", $bytes)')" || return 2
-  next="$(jq -ce -L "$library" --arg op "$operation" --arg arg "$argument" --arg reply "$response" \
+  next="$(jq -ce -L "$library" --arg op "$operation" --arg arg "$argument" --arg reply "$response" --arg tool "${5:-}" \
     --arg id "$nonce" --argjson now "$now" '
     include "user-question-policy";
     def line: type == "string" and utf8bytelength <= 4096
@@ -72,18 +72,21 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
       and (.prefix | type == "string")
       and (user_question_policy(.prefix) as $policy | $policy != null and .fallback == $policy.fallback);
     def git_decision: .fallback == "reflect-again";
-    def review: .spec.prefix == "reviewed:";
+    def review: .spec.prefix == "pr-review:";
+    def tool_id: type == "string" and test("\\A[A-Za-z0-9_-]{1,200}\\z");
     def integer: type == "number" and . >= 0 and floor == .;
     def checked_reply($request):
-      select(line) | select($request.spec.prefix != "reviewed:" or utf8bytelength <= 1024) |
-      user_question_directive |
-      select(.id == $request.id and .prefix == $request.spec.prefix) |
+      select(line) |
+      if $request | review then {prefix:$request.spec.prefix,answer:.}
+      else user_question_directive | select(.id == $request.id and .prefix == $request.spec.prefix) end |
       select(.prefix as $prefix | .answer | user_question_answer_valid($prefix));
-    def split_choice:
-      .prefix == "pr-size-exception:" and .answer == user_question_policy(.prefix).choices[1];
+    def declined:
+      if .prefix == "pr-review:" then .answer == user_question_policy(.prefix).choices[0]
+      else .prefix == "pr-size-exception:" and .answer == user_question_policy(.prefix).choices[1] end;
     def valid:
       type == "object" and .version == 2 and (.spec | spec)
-      and (keys == ["accepted_at","created_at","deadline","fallback_delivered","id","response","spec","status","version"])
+      and (has("review_tool") == false or (review and .status == "pending" and (.review_tool | tool_id)))
+      and (del(.review_tool) | keys == ["accepted_at","created_at","deadline","fallback_delivered","id","response","spec","status","version"])
       and (.id | type == "string" and test("^[0-9a-f]{32}$"))
       and (.created_at | integer) and .deadline == .created_at + 300
       and (.status | IN("pending","accepted","expired","consumed","declined"))
@@ -93,9 +96,9 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
         if .status | IN("accepted","consumed") then
           (.accepted_at | integer) and .accepted_at >= .created_at
           and (.spec.prefix == "design-decision:" or .accepted_at < .deadline)
-          and ((.response | checked_reply($request) | split_choice | not) // false)
+          and ((.response | checked_reply($request) | declined | not) // false)
         elif .status == "declined" then
-          .accepted_at == null and ((.response | checked_reply($request) | split_choice) // false)
+          .accepted_at == null and ((.response | checked_reply($request) | declined) // false)
         else .accepted_at == null and .response == "" end)
       and (if .fallback_delivered then (.status | IN("expired","declined")) else true end);
     if . != null and (record_ok | not) then error("invalid confirmation state") else . end |
@@ -103,7 +106,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
       then error("clock moved backwards") else . end |
     if . != null and ((.status == "pending" and $now >= .deadline)
         or (review and .status == "accepted" and $now - .accepted_at > 600))
-      then .status = "expired" | .accepted_at = null | .response = "" else . end |
+      then del(.review_tool) | .status = "expired" | .accepted_at = null | .response = "" else . end |
     if $op == "request" then
       ($arg | fromjson) as $spec |
       if ($spec | spec | not) then error("invalid confirmation specification")
@@ -114,18 +117,22 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
     elif . == null or .id != $arg then error("unknown or superseded confirmation")
     elif $op == "renew" then
       if (.status | IN("expired","declined") | not)
-        or (.spec.prefix | IN("pr-size-exception:","reviewed:") | not)
+        or (.spec.prefix | IN("pr-size-exception:","pr-review:") | not)
         or ($reply | line and test("\\S") | not)
-      then error("renewal requires an expired PR review or expired/declined PR-size request and explicit human instruction")
+      then error("renewal requires an expired or declined PR request and explicit human instruction")
       else .id = $id | .created_at = $now | .deadline = ($now+300)
         | .status = "pending" | .response = "" | .fallback_delivered = false end
+    elif $op == "review-present" then
+      if review and .status == "pending" and (has("review_tool") | not) and ($reply | tool_id)
+      then .review_tool = $reply else error("review question unavailable or already asked") end
     elif $op == "prompt-reply" then
       . as $request |
-      if .status != "pending" and (.spec.prefix != "design-decision:" or .status != "expired")
+      if (.review_tool // "") != $tool then error("reply does not match the review question")
+      elif .status != "pending" and (.spec.prefix != "design-decision:" or .status != "expired")
       then error("confirmation is no longer pending")
-      else ($reply | checked_reply($request) // null) as $answer |
+      else del(.review_tool) | ($reply | checked_reply($request) // null) as $answer |
         if $answer == null then error("response does not match this confirmation")
-        elif ($answer | split_choice) then .status = "declined" | .response = $reply
+        elif ($answer | declined) then .status = "declined" | .response = $reply
         else .status = "accepted" | .response = $reply | .accepted_at = $now | .fallback_delivered = false end
       end
     elif $op == "consume" then

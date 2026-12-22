@@ -6,6 +6,4 @@ description: Human review acknowledgment and bounded recovery instructions.
 ---
 
 Review required{{context}}. {{review_question}}
-Use the reviewed: line shown for this request. Include what changed and omit logs and secrets.
-Never infer, fabricate, or pre-fill replies. Keeping draft or inspecting the diff gives no approval.
-The prompt hook records a timely reply in the checkout that opened the question. Retry the same command.
+Never infer, fabricate or pre-fill answers. Retry the same command only after the hook records approval.

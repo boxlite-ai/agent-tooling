@@ -48,8 +48,12 @@ for name in "${names[@]}"; do
         "name=${name%-request}" "instruction=$reason")" || exit 2 ;;
     declined)
       [[ "$(jq -r .fallback_delivered <<<"$request")" == false ]] || continue
-      reason="$(user_question render "$plugin" pr/pr-size-declined \
-        "request_id=$id" "state=$path" "tooling=$plugin")" || exit 2
+      if [[ "$name" == pr-review-request ]]; then
+        reason="$(user_question render "$plugin" questions/pr-review-declined)" || exit 2
+      else
+        reason="$(user_question render "$plugin" pr/pr-size-declined \
+          "request_id=$id" "state=$path" "tooling=$plugin")" || exit 2
+      fi
       timed_user_prompt fallback "$path" "$id" >/dev/null || exit 2 ;;
     expired)
       [[ "$(jq -r .fallback_delivered <<<"$request")" == false ]] || continue

@@ -34,7 +34,7 @@ user_question() (  # operation, plugin root, operation arguments
           capture("^(?<choice>" + user_question_design_choices + ")").choice), binding:.spec.binding}
       ' <<<"$1"
       ;;
-    instruction)
+    instruction|review-event)
       request="$1"
       fields="$(jq -er -L "$question_root/.agents/lib" '
         include "user-question-policy";
@@ -46,6 +46,17 @@ user_question() (  # operation, plugin root, operation arguments
           IFS= read -r label_1 && IFS= read -r label_2 || return 2
         IFS= read -r label_3 || :
       } <<<"$fields"
+      if [[ "$prefix" == pr-review: ]]; then
+        # shellcheck source=pr-review-choice.sh
+        source "$question_root/.agents/lib/pr-review-choice.sh" || return 2
+        [[ "$id" =~ ^[0-9a-f]{32}$ ]] || return 2
+        question="$(user_question render "$question_root" "$template" "id=${id:0:12}" \
+          "label_1=$(jq -Rn --arg label "$label_1" '$label')" \
+          "label_2=$(jq -Rn --arg label "$label_2" '$label')")" || return 2
+        pr_review_choice "$question_root" "$request" "$question" "$question_operation" "${2:-}"
+        return
+      fi
+      [[ "$question_operation" == instruction ]] || return 2
       args=("prefix=$prefix" "id=$id" "label_1=$label_1" "label_2=$label_2")
       if [[ -n "$label_3" ]]; then args+=("label_3=$label_3"); fi
       question="$(user_question render "$question_root" "$template" "${args[@]}")" || return 2
@@ -63,7 +74,7 @@ user_question() (  # operation, plugin root, operation arguments
         ($text | split("\n")[0] | trim) as $line |
         ($line | user_question_directive) as $reply |
         select(user_question_policy($reply.prefix) != null) |
-        select(($reply.prefix | IN("reviewed:", "design-decision:")) or $line == $text) |
+        select($reply.prefix != "pr-review:" and ($reply.prefix == "design-decision:" or $line == $text)) |
         $reply + {text:$line}
       ' <<<"$1"
       ;;

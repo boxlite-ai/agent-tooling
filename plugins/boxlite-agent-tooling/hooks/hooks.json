@@ -90,6 +90,15 @@
         ]
       },
       {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/env BOXLITE_HOOK_HOST=claude bash \"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/.agents/hooks/pr-review-question.sh\""
+          }
+        ]
+      },
+      {
         "matcher": "^(Read|Bash|Write|WebFetch|WebSearch|apply_patch|TaskStop)$",
         "hooks": [
           {
@@ -104,6 +113,15 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/env BOXLITE_HOOK_HOST=claude bash \"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/.agents/hooks/pr-review-question.sh\""
+          }
+        ]
+      },
       {
         "matcher": "Bash",
         "hooks": [
