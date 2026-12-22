@@ -1127,9 +1127,7 @@ prepare_audit_history() {  # sanitized evidence file; needs investigation_deadli
   source "$tooling_root/.agents/lib/audit-reflection.sh" || exit 2
   # shellcheck source=../../lib/audit-reflection-gate.sh
   source "$tooling_root/.agents/lib/audit-reflection-gate.sh" || exit 2
-  reflection_context="$(jq -nc --arg root "$(cd "$repo_root" && pwd -P)" \
-    --arg session "$AUDITOR_SESSION_SCOPE" --arg branch "${branch:-HEAD}" --arg kind "$kind" \
-    '{repo_root:$root,session:$session,branch:$branch,gate:$kind}')"
+  reflection_context="$(audit_reflection_git_context "$repo_root" "$AUDITOR_SESSION_SCOPE" "$branch" "$kind")" || exit 2
   local history_input history_request worker recovery_action recovery_step
   if ! history_request="$(audit_reflection_gate "$reflection_context" next-action 2>&1)"; then
     printf 'Next action: wait\nOwner: parent agent\nReason: history cannot be validated: %s\nNext step: restore access or verified history evidence; preserve counters.\nResume when: the same history validates.\n' "$history_request" >&2
