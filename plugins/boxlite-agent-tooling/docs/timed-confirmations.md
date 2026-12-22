@@ -2,28 +2,46 @@
 
 ## TL;DR
 
-Timed confirmations use one typed reply and one saved request per decision.
+The agent asks for local PR review with two choices. Each timed decision uses one saved request.
 
 ## Timed confirmations
 
-`.agents/lib/user-question.sh` renders and parses questions. The host prompt hook checks the checkout and session, then the state machine validates the request ID under its lock.
+`.agents/lib/user-question.sh` renders and parses questions. Host hooks check the checkout and session. The state machine validates the full request ID under its lock.
 
-| Decision | Exact reply format | Five-minute fallback |
+| Decision | Answer | Five-minute fallback |
 | --- | --- | --- |
 | PR size | `pr-size-exception: <request-id> Bypass limit` or `Split PR` | Split. |
-| PR review | `reviewed: <request-id> <what changed>` | Keep draft or uncreated. |
+| [PR review](#local-pr-review) | **Keep draft** or **Reviewed, proceed** | Keep draft or uncreated. |
 | Design | `design-decision: <request-id> <choice> <reason>` | Keep edits blocked. A matching explicit decision can arrive later. |
 | Git retry | `commit-audit-decision: <request-id> <choice>` or `push-audit-decision:` with the same arguments | Reflect again. A fresh audit is required. |
 
-Submit the line in the checkout that opened the question. For example, `reviewed: 0123456789abcdef0123456789abcdef Check the retry` applies only to that request.
+Answer in the checkout and session that opened the question.
 
 The PR review gate rechecks the target before consuming the request. It allows one retry within 600 seconds of acceptance. Size approval never grants review authority.
 
 Git retry matches the session, epoch, branch, head, and latest failure. A recorded **Stop** keeps Git blocked. Silence never approves.
 
+### Local PR review
+
+Review the diff and PR description. The agent asks once whether to proceed.
+
+- **Keep draft** leaves the PR in draft or uncreated. This first choice grants no approval.
+- **Reviewed, proceed** permits one retry for the current request. For example, selecting it for PR 42 cannot authorize PR 43.
+- Draft creation skips this question. GitHub’s [author acknowledgment](../CONTRIBUTING.md#author-review-acknowledgment) remains separate.
+
+| Host | How to answer |
+| --- | --- |
+| Codex with asynchronous questions | Select a choice. The prompt hook checks the returned question and answer. Sending the question grants nothing. |
+| Claude with the [local launcher](#presentation-and-continuation) | Select a choice. Hooks check the exact question and tool call. Idle dismissal grants nothing. |
+| Other sessions | Send the complete displayed choice in chat, including the bracketed reference. |
+
+The reference uses the first 12 hex digits of the random request ID to distinguish questions in the same session.
+A bare yes, a change summary, a stale question or an answer after the deadline grants nothing.
+The local checks trust the host and installed hooks.
+
 ### Renewal
 
-Only explicit human instruction renews an expired review request or an expired or declined size request.
+Only explicit human instruction renews an expired or declined review or size request.
 Show the current diff and description before renewing review; remeasure the diff before renewing size.
 
 For example, expired review R1 becomes pending R2; R1's late reply cannot approve R2.
@@ -44,16 +62,18 @@ Keep both records intact; neither outcome grants approval, and an existing archi
 
 ### Unsupported records
 
-A request record in another format blocks at the reported path and keeps its bytes. To restart it, stop the affected sessions, archive only that file, and open a fresh request. An explicit Git **Stop** stays in effect until the human authorizes a fresh audit.
+Incompatible records, including free-text PR review requests, block at the reported path and keep their bytes. To restart it, stop the affected sessions, archive only that file, and open a fresh request. An explicit Git **Stop** stays in effect until the human authorizes a fresh audit.
 
 ### Presentation and continuation
 
-Both hosts display managed questions as nonblocking text. `scripts/continue-timed-prompts.sh` reports pending requests and delivers expiry or split instructions once.
+Other timed decisions use nonblocking text. `scripts/continue-timed-prompts.sh` reports pending requests and delivers expiry or split instructions once.
 
-Native Force pass keeps its own auditor lifecycle. The launcher enables its Claude card with a five-minute idle timeout and disables Remote Control for that session.
+The local Claude launcher enables PR review and Force pass cards with a five-minute idle timeout. It disables Remote Control for that session.
 
 ```sh
 bash plugins/boxlite-agent-tooling/scripts/claude-with-timed-prompts.sh
 ```
 
-Card dismissal leaves the auditor running. Interaction can reset the idle timer. The auditor override keeps its eligibility and expiry checks.
+Interaction can reset the idle timer. The review deadline applies even if a card stays open.
+
+Dismissing Force pass leaves the auditor running. The auditor override keeps its eligibility and expiry checks.

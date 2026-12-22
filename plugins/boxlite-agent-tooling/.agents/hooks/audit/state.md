@@ -138,7 +138,7 @@ The [index reader](../../../scripts/read-verdict-index.sh) returns an offset onl
 - `last-audit.json`: Git dossier.
 - `last-audit-handoff.json`: auditor request.
 - `commit-audit-receipt.json`: commit-msg approval spent by pre-push.
-- `pr-review-request.json`: bound review request, acceptance time, and consumption.
+- `pr-review-request.json`: bound review question, pending Claude tool ID when present, choice, acceptance time and consumption.
 - `pr-size-request.json`: diff/choice lifecycle; renewal archives use `<state>.expired-<request-id>.json`.
 
 ### Runtime state
