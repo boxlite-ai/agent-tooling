@@ -55,9 +55,18 @@ send_call() {
     '{tool_name:$tool,tool_use_id:"call_review",tool_input:$input}')" |
     bash -c "$cmd"
 }
-run_tool() {
-  send_call "$(jq -nc --arg key "$key" --args '{questions:[$ARGS.positional[] | {($key):.}]}' "$@")"
+decision() {
+  jq -nc --arg key "$key" --args '
+    def options($name):
+      [[$name+" (Recommended)", "Fewer writes", "Slower reads"],
+       ["Write immediately", "Fast reads", "More writes"],
+       ["Queue work", "Less waiting", "More state"]] |
+      map(.[0] as $label | ("Pro — " + .[1] + " | Con — " + .[2]) as $description |
+        if $key=="title" then $label+" | "+$description else {label:$label,description:$description} end);
+    {questions:[$ARGS.positional[] | . as $line |
+      {($key):$line, options:options($line | split(" | ")[0] | sub("^Recommendation — "; ""))}]}' "$@"
 }
+run_tool() { send_call "$(decision "$@")"; }
 denied() {
   local rc=0
   "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
@@ -102,6 +111,27 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   run_tool "$valid" >"$scratch/out"
   [[ ! -s "$scratch/out" ]]
   run_tool "${template/URL/$url}" "${valid%"$ask"}Allow a | b?"
+  run_tool "${valid/Writes are frequent/Matches the recommended default.}"
+  pair="$(decision "$valid" "$valid")"
+  for mutation in 'del(.options)' '.options |= .[:2]' '.options += [.options[1]]' \
+    '.options[2]=.options[1]' '.options |= reverse' '.options[1]=null' \
+    'walk(if type=="string" then sub("Write immediately";"batch WRITES") else . end)' \
+    'walk(if type=="string" then sub("Write immediately";"Write immediately (Recommended)") else . end)' \
+    'walk(if type=="string" then sub("Fast reads";"Fast reads (recommended)") else . end)' \
+    'walk(if type=="string" then sub("More state";"More state (Recommended)") else . end)' \
+    'walk(if type=="string" then sub("Fast reads";" ") else . end)' \
+    'walk(if type=="string" then sub("More state";" ") else . end)'; do
+    denied send_call "$(jq -c ".questions[1] |= ($mutation)" <<<"$pair")"
+  done
+  denied run_tool "${valid/Why — Writes are frequent/Why — }"
+  denied run_tool "${valid/Writes are frequent/Fewer writes.}"
+  repeated="${valid/Writes are frequent/Reads may lag.}"
+  denied run_tool "$repeated"
+  denied run_tool "${valid/Writes are frequent/READS  may lag.}"
+  denied run_tool "${valid/Reads may lag/Reads may lag (Recommended)}"
+  denied send_call "$(jq --arg key "$key" '.questions[1][$key] |= sub("Batch writes";"Queue work")' <<<"$pair")"
+  denied send_call "$(jq '.questions[0].multiSelect=true' <<<"$pair")"
+  echo "PASS $tool checks both sides of three choices and one matching recommendation per question"
   original="$session"
   session="other-session"
   prompt
@@ -127,8 +157,19 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
     event MessageDisplay "$(jq -nc --arg line "$valid" '{delta:($line + "\n")}')" | bash -c "$display" >"$scratch/out"
     [[ ! -s "$scratch/out" ]]
   fi
-  stop "$valid" false >"$scratch/out"
+  table='| Option | Pro | Con |
+| --- | --- | --- |
+| Batch writes (Recommended) | Fewer writes | Slower reads |
+| Write immediately | Fast reads | More writes |
+| Queue work | Less waiting | More state |'
+  stop "$table"$'\n\n'"$valid" false >"$scratch/out"
   [[ "$(cat "$scratch/out")" != *'Research before asking'* ]]
+  for malformed in '' "${table/More state/ }" "${table/Fast reads/ }" "${table/ (Recommended)/}" \
+      "${table/More state/More state (Recommended)}" "${table/Fast reads/Fast reads (recommended)}" \
+      "${table/Queue work/Queue work (Recommended)}" "${table/Queue work/Write immediately}"; do
+    stop "$malformed"$'\n\n'"$valid" false | jq -e '.decision=="block" and (.reason|contains("Research before asking"))' >/dev/null
+  done
+  stop "$table"$'\n\n'"$repeated" false | jq -e '.decision=="block" and (.reason|contains("Research before asking"))' >/dev/null
   stop "$ask" false | jq -e '.decision=="block" and (.reason | contains("Research before asking"))' >/dev/null
   stop "$ask" true >"$scratch/out"
   [[ "$(cat "$scratch/out")" != *'Research before asking'* ]]
@@ -158,10 +199,11 @@ echo 'PASS failed reads never publish a partial batch'
 
 # Check the published line against both the field parser and Stop's writing limits.
 example="$(sed -n 's/^> \(Recommendation — .*\)$/\1/p' "$plugin/docs/timed-confirmations.md")"
+comparison="$(sed -n '/^| Option | Pro | Con |$/,/^$/p' "$plugin/docs/timed-confirmations.md")"
 example_url="${example#*](}"
 "$fixture_reader" "${example##*Question — }" "${example_url%%)*}" >/dev/null
 run_tool "$example"
-stop "$example" false >"$scratch/out"
+stop "$comparison"$'\n\n'"$example" false >"$scratch/out"
 if grep -qE 'Structure limits broken|Research before asking' "$scratch/out"; then
   cat "$scratch/out" >&2
   exit 1
@@ -178,6 +220,20 @@ echo 'PASS display preserves surrounding lines, quotes and URL queries'
 # Preserve only the exact native control. A header cannot exempt a different ask.
 # shellcheck source=../../.agents/lib/user-question.sh
 source "$plugin/.agents/lib/user-question.sh"
+fixed="$(user_question fixed-asks "$plugin")"
+for ask in 'Bypass the 400-line guideline for this PR?' 'How should the Git audit continue?' \
+  'The design audit stopped. How should it continue?' 'Do you want to skip the compatibility gate?' \
+  'Do you approve this redesign?'; do
+  grep -Fxq "$ask" <<<"$fixed"
+done
+line="${valid%Question — *}Question — $ask"
+session="session-request_user_input_async"
+stop "$line" false | jq -e '.decision=="block" and (.reason|contains("Research before asking"))' >/dev/null
+"$fixture_reader" "$ask" "$url" >/dev/null
+stop "$line" false >"$scratch/out"
+[[ "$(cat "$scratch/out")" != *'Research before asking'* ]]
+echo 'PASS fixed typed questions keep their own choices and still require research'
+session="session-AskUserQuestion"
 card="$(user_question render "$plugin" audit/auditor-question auditor=verdict-auditor \
   keep_command_json=null override_command_json=null | jq -c 'del(.options[].command,.options[].commandLabel)')"
 control() {
@@ -216,6 +272,9 @@ for host in claude codex; do
   if [[ "$title" != *' | Question — '* ]]; then echo "FAIL $host review lacks research fields"; exit 1; fi
   source_url="${title#*](}"
   "$fixture_reader" "${title##*Question — }" "${source_url%%)*}" >/dev/null
+  denied send_call "$(jq '.questions[0].options |= reverse' <<<"$card")"
+  stop "$title" false >"$scratch/out"
+  [[ "$(cat "$scratch/out")" != *'Research before asking'* ]]
   send_call "$card"
   jq -e --arg host "$host" '.status=="pending" and
     (if $host=="claude" then .review_tool=="call_review" else has("review_tool")|not end)' "$state" >/dev/null

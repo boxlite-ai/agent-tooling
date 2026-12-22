@@ -37,42 +37,115 @@ def read_sources(pairs):
 
 LABELS = ("Recommendation", "Why", "Trade-off", "Source", "Question")
 LINK = re.compile(r"\[([^\[\]]+)\]\((https://[^\s()]+)\)")
+MARKER = re.compile(r"\(\s*recommended\s*\)", re.IGNORECASE)
 
 
-def supported(text, reads):
+def researched_question(text, reads):
     if not isinstance(text, str) or text.splitlines() != [text] or re.search("[?？]", text[:-1]):
-        return False
+        return None
     # The exact ask can itself contain a pipe, e.g. a shell pipeline.
     fields = [part.partition(" — ") for part in text.split(" | ", 4)]
     if tuple(label for label, _, _ in fields) != LABELS:
-        return False
+        return None
     values = [value.strip() for _, _, value in fields]
     if not all(re.search(r"\w", value) for value in values):
-        return False
-    source, question = values[-2:]
+        return None
+    recommendation, reason, cost, source, question = values
+    if MARKER.search(text) or normalized(reason) == normalized(cost):
+        return None
     link = LINK.fullmatch(source)
-    return bool(link and link[1].strip() and proof(question, link[2]) in reads)
+    if link and link[1].strip() and proof(question, link[2]) in reads:
+        return recommendation, reason, question
+    return None
+
+
+def normalized(text):
+    return " ".join(text.casefold().split()).rstrip(".")
+
+
+def comparison(rows, recommendation, reason):
+    if len(rows) != 3 or rows[0][0] != recommendation + " (Recommended)":
+        return False
+    names = set()
+    for index, (label, pro, con) in enumerate(rows):
+        name = normalized(label if index else recommendation)
+        if name == "other" or re.search(r"\brecommended\b", name):
+            return False
+        if not all(re.search(r"\w", value) and len(value.splitlines()) == 1 for value in (label, pro, con)):
+            return False
+        if MARKER.search(pro) or MARKER.search(con) or normalized(pro) == normalized(con):
+            return False
+        names.add(name)
+    return (len(names) == 3 and normalized(reason) not in names
+            and normalized(reason) not in {normalized(value) for value in rows[0][1:]})
+
+
+def native_choices(item, strings, recommendation, reason):
+    options = item.get("options")
+    if not isinstance(options, list) or len(options) != 3 or item.get("multiSelect", False) is not False:
+        return False
+    rows = []
+    for option in options:
+        if strings:
+            label, _, description = option.partition(" | ")
+        else:
+            label, description = option["label"], option["description"]
+        parts = re.fullmatch(r"Pro — ([^|]+) \| Con — ([^|]+)", description)
+        if not parts:
+            return False
+        rows.append((label, *parts.groups()))
+    return comparison(rows, recommendation, reason)
+
+
+def table_choices(lines, recommendation, reason):
+    # Display chunks can split the table. Only Stop sees the complete reply.
+    end = len(lines)
+    while end and not lines[end - 1].strip():
+        end -= 1
+    if end < 5:
+        return False
+    rows = []
+    for line in lines[end - 5:end]:
+        cells = line.strip().split("|")
+        if len(cells) != 5 or cells[0] or cells[-1]:
+            return False
+        rows.append([cell.strip() for cell in cells[1:-1]])
+    return (rows[0] == ["Option", "Pro", "Con"] and all(re.fullmatch(r":?-{3,}:?", c) for c in rows[1])
+            and comparison(rows[2:], recommendation, reason))
 
 
 def check(payload, reads):
     event = payload["hook_event_name"]
+    review = json.loads(os.environ.get("QUESTION_REVIEW", "{}"))
     if event == "PreToolUse":
-        field = {"AskUserQuestion": "question", "request_user_input": "question",
-                 "request_user_input_async": "title"}[payload["tool_name"]]
+        tool = payload["tool_name"]
+        field = "title" if tool == "request_user_input_async" else "question"
+        host = {"AskUserQuestion": "claude", "request_user_input_async": "codex"}.get(tool)
+        fixed = payload["tool_input"] == review.get(host)
         questions = payload["tool_input"]["questions"]
-        return (isinstance(questions, list) and bool(questions)
-                and all(supported(item[field], reads) for item in questions))
+        if not isinstance(questions, list) or not questions:
+            return False
+        for item in questions:
+            parsed = researched_question(item[field], reads)
+            if not parsed or not (fixed or native_choices(item, field == "title", *parsed[:2])):
+                return False
+        return True
 
     text = payload["delta" if event == "MessageDisplay" else "last_assistant_message"]
     output = []
     for line in text.splitlines(keepends=True):
         plain = line.strip()
-        if (plain and not plain.startswith((">", "#", "`"))
-                and re.search(r"[?？](?:\s|$|[*_])", plain)
-                and not supported(plain, reads)):
-            if event == "Stop":
-                return False
-            line = "[Question withheld pending research.]" + line[len(line.rstrip("\r\n")):]
+        if plain and not plain.startswith((">", "#", "`")) and re.search(r"[?？](?:\s|$|[*_])", plain):
+            parsed = researched_question(plain, reads)
+            if not parsed:
+                if event == "Stop":
+                    return False
+                line = "[Question withheld pending research.]" + line[len(line.rstrip("\r\n")):]
+            elif event == "Stop":
+                fixed = review and plain == review["codex"]["questions"][0]["title"]
+                typed = parsed[2] in os.environ.get("QUESTION_FIXED_ASKS", "").splitlines()
+                if not (fixed or typed or table_choices(output, *parsed[:2])):
+                    return False
         output.append(line)
     replacement = "".join(output)
     if replacement != text:

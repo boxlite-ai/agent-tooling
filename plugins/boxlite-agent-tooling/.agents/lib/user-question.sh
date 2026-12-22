@@ -18,6 +18,14 @@ user_question() (  # operation, plugin root, operation arguments
       printf -v reader '%q' "$question_root/scripts/question-research.sh"
       user_question render "$question_root" questions/research-required "command=bash $reader${1:-}"
       ;;
+    fixed-asks)
+      # Typed controls supply their own reply choices below the exact question.
+      for template in timed-question-size timed-question-git-audit timed-question-design api-compatibility redesign-approval; do
+        question="$(user_question render "$question_root" "questions/$template" \
+          prefix= id= label_1= label_2= label_3= directive=)" || return 2
+        sed -n 's/^\([^?]*?\).*$/\1/p' <<<"$question"
+      done
+      ;;
     ask)
       [[ "${1:-}" == *[![:space:]]* ]] || return 2
       user_question render "$question_root" questions/ask-once "question=$1" "fallback=$2"
@@ -39,7 +47,7 @@ user_question() (  # operation, plugin root, operation arguments
           capture("^(?<choice>" + user_question_design_choices + ")").choice), binding:.spec.binding}
       ' <<<"$1"
       ;;
-    instruction|review-event)
+    instruction|review-event|review-card)
       request="$1"
       fields="$(jq -er -L "$question_root/.agents/lib" '
         include "user-question-policy";

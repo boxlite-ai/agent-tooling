@@ -15,7 +15,9 @@ pr_review_choice() { # plugin, pending request, rendered question, operation, ho
     {codex:{questions:[{title:$q.question,options:$labels}]},
      claude:{questions:[$q]}, text:($labels | map(. + " [" + $ref + "]"))}
   ' <<<"$request")" || return 2
-  if [[ "$operation" == review-event ]]; then
+  if [[ "$operation" == review-card ]]; then
+    printf '%s\n' "$card"
+  elif [[ "$operation" == review-event ]]; then
     pr_review_event "$host" "$card" "$payload"
   else
     pr_review_instruction "$plugin" "$host" "$card" "$request"

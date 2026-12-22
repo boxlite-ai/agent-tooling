@@ -41,6 +41,10 @@ Apply `boxlite-clean-code` to implementation trade-offs.
 
 Only ask about a remaining decision. Preserve the required choices, reply format and deadline. Never infer consent.
 
+For ordinary decisions, offer three distinct options. Give each a concrete pro and con. Recommend only the first and explain which local constraint makes it better than both alternatives.
+
+Use the host's choices or a plain-text comparison table. Follow the exact formats below. Fixed approvals keep their prescribed options.
+
 1. Choose direct public HTTPS sources under 64 KiB without queries or fragments. Set `plugin_root` to the installed plugin directory containing this skill.
 2. From the checkout, run the command below with up to eight exact question and URL pairs. Use the hook's scoped command when supplied.
 3. Read the returned evidence and compare alternatives. For each visible question or title, follow the Response section of `$plugin_root/.agents/prompts/questions/research-required.md`.

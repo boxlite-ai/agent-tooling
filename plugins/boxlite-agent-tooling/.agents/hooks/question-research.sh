@@ -39,12 +39,26 @@ esac
 cwd="$(jq -er '.cwd // empty' <<<"$payload")" || cwd="$PWD"
 scope_args=""
 receipt='{}'
+review='{}'
+fixed_asks=''
 if scope="$(verdict_audit_scope_from_hook_payload "$payload" "$cwd" 2>/dev/null)" &&
    question_research_context "$cwd" "$host" "$scope"; then
   scope_args=" --scope $host $scope"
   receipt="$(verdict_audit_read_single_record "$question_receipt" 2>/dev/null)" || receipt='{}'
+  request_path="${question_receipt%/*}/pr-review-request.json"
+  if [[ "$event" != MessageDisplay && -f "$request_path" ]] &&
+     request="$(verdict_audit_read_single_record "$request_path" 2>/dev/null)" &&
+     jq -e --arg sid "$(jq -r .session_id <<<"$payload")" '
+       .status=="pending" and .spec.prefix=="pr-review:" and .spec.binding.session==$sid
+     ' <<<"$request" >/dev/null; then
+    review="$(user_question review-card "$plugin" "$request")" || exit 2
+  fi
 fi
-if QUESTION_RECEIPT="$receipt" python3 -IB "$plugin/scripts/question-research.py" check "${question_epoch:-}" <<<"$payload"; then
+if [[ "$event" == Stop ]]; then
+  fixed_asks="$(user_question fixed-asks "$plugin")" || exit 2
+fi
+if QUESTION_RECEIPT="$receipt" QUESTION_REVIEW="$review" QUESTION_FIXED_ASKS="$fixed_asks" \
+   python3 -IB "$plugin/scripts/question-research.py" check "${question_epoch:-}" <<<"$payload"; then
   # Bind a single-use Claude review only after the whole batch passes.
   if [[ "$host" == claude && "$event" == PreToolUse ]]; then
     exec bash "$plugin/.agents/hooks/pr-review-question.sh" <<<"$payload"
