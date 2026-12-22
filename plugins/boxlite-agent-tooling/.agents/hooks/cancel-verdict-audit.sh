@@ -174,7 +174,7 @@ if user_question api-match "$tooling_root" "$payload" >/dev/null; then
   fi
 fi
 # The receiver validates typed decisions after internal wakes have been filtered.
-if [[ "$prompt_text" =~ ^[[:space:]]*design-(decision|disclosure): ]]; then
+if [[ "$prompt_text" =~ ^[[:space:]]*design-decision: ]]; then
   printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$project_dir" \
     bash "$tooling_root/.agents/hooks/design-decision-prompt.sh"
 fi
