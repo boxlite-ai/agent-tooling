@@ -410,7 +410,7 @@ def task_text(captured, role, deadline, research):
 
 
 def public_design_matches(research, captured):
-    """Only the anonymous issue itself can establish the captured design's visibility."""
+    """Keep prefetched research only for the exact live issue."""
     if not research:
         return False
     issue = research[0]
@@ -418,18 +418,7 @@ def public_design_matches(research, captured):
             and issue.get("body") == captured["snapshot"]["body"])
 
 
-def require_disclosure(root, host, scope, role, captured, source, policy_hash, environment):
-    if not scope:
-        raise ValueError("private design disclosure requires a host session and explicit approval")
-    # Bind stable inputs, excluding the per-attempt temporary paths, task ID and deadlines.
-    binding = {"host": host, "session": scope, "role": role, "head": source["head"], "tree": source["tree"],
-               "snapshot": captured["snapshot"]["snapshot_sha256"], "review": probe.digest(encoded(captured)),
-               "profile": probe.digest(encoded([policy_hash, environment]))}
-    if bridge(root, "disclosure", binding) != {"approved": True}:
-        raise ValueError("private design disclosure was not approved")
-
-
-def run(root, host, phase, scope):
+def run(root, host, phase):
     setup = time.monotonic() + 30
     policy_path = PLUGIN / ".agents/design-worker-policy.json"
     policy, policy_hash = installed_policy()
@@ -463,7 +452,6 @@ def run(root, host, phase, scope):
         source = probe.sources(root, directory, git)
         if not public_design_matches(research, captured):
             research = []
-            require_disclosure(root, host, scope, role, captured, source, policy_hash, environment)
         cli, version, worker_hash = startup_policy(host, policy)
         if time.monotonic() > setup:
             raise ValueError("worker setup exceeded 30 seconds")
@@ -709,7 +697,7 @@ def collect(child, task, deadline, owner, phase=None, maximum_deadline=None, gua
     return bytes(output), bytes(errors)
 
 
-def supervise(root, host, scope):
+def supervise(root, host):
     """An outer owner bounds setup even while the coordinator is in a native blocking call."""
     policy, _ = installed_policy()
     bash = trusted_binary("bash", policy)
@@ -724,7 +712,7 @@ def supervise(root, host, scope):
         try:
             phase = directory / "phase.json"
             child = owner.launch([str(Path(sys.executable).resolve()), "-I", str(Path(__file__).resolve()),
-                                  "coordinate", host, str(root), str(phase), scope], dict(os.environ))
+                                  "coordinate", host, str(root), str(phase)], dict(os.environ))
             output, errors = collect(child, b"", started + 30, owner, phase,
                                      started + 30 + int(timeout_text) + 30)
             sys.stdout.buffer.write(output)
@@ -741,12 +729,12 @@ def main():
         return
     for event in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", signal.SIGTERM)):
         signal.signal(event, lambda *_: (_ for _ in ()).throw(InterruptedError("worker supervisor interrupted")))
-    if len(sys.argv) == 6 and sys.argv[1] == "coordinate" and sys.argv[2] in ("claude", "codex"):
-        run(Path(sys.argv[3]).resolve(), sys.argv[2], Path(sys.argv[4]), sys.argv[5])
+    if len(sys.argv) == 5 and sys.argv[1] == "coordinate" and sys.argv[2] in ("claude", "codex"):
+        run(Path(sys.argv[3]).resolve(), sys.argv[2], Path(sys.argv[4]))
         return
-    if len(sys.argv) != 4 or sys.argv[1] not in ("claude", "codex"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("claude", "codex"):
         raise ValueError("gate-owned host and repository required")
-    supervise(Path(sys.argv[2]).resolve(), sys.argv[1], sys.argv[3])
+    supervise(Path(sys.argv[2]).resolve(), sys.argv[1])
 
 
 if __name__ == "__main__":

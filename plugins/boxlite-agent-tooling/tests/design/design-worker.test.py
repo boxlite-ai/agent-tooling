@@ -1,10 +1,8 @@
 """Exercise the owned hook, actual subprocess channel, broker, and publication boundary."""
-from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 from unittest.mock import patch
 import shutil
 import subprocess
@@ -64,8 +62,8 @@ class OwnedWorker(unittest.TestCase):
         return subprocess.run(["bash", str(self.plugin / "scripts/design-doc.sh"), *args], cwd=self.repo,
                               env=self.env, input=body, capture_output=True, check=check, text=True, timeout=timeout)
 
-    def hook(self, command=None, host="codex", session="fixture"):
-        payload = {"tool_name": "Bash", "cwd": str(self.repo), "session_id": session, "tool_input": {
+    def hook(self, command=None, host="codex"):
+        payload = {"tool_name": "Bash", "cwd": str(self.repo), "session_id": "fixture", "tool_input": {
             "command": command or f'bash "{self.plugin}/scripts/design-doc.sh" run'}}
         return subprocess.run(["bash", str(self.plugin / ".agents/hooks/preflight-design-worker.sh")],
             input=json.dumps(payload), cwd=self.repo, env={**self.env, "BOXLITE_HOOK_HOST": host},
@@ -84,157 +82,36 @@ class OwnedWorker(unittest.TestCase):
         path = self.plugin / ".agents/design-worker-policy.json"
         path.write_text(json.dumps({**json.loads(path.read_text()), "offline_research": True}))
 
-    def test_unverified_design_stops_before_disclosure(self):
+    def test_review_without_public_evidence(self):
         self.offline()
-        self.cli("log", body="Private log canary", check=True)
         for host in ("codex", "claude"):
-            for session in ("fixture", None):
-                with self.subTest(host=host, session=session):
-                    (self.bin / "observed").unlink(missing_ok=True)
-                    result = self.hook(host=host, session=session)
-                    self.assertFalse((self.bin / "observed").exists(),
-                                     "the pre-tool hook started a reviewer before disclosure approval")
-                    for marker in ("task.txt", "broker.pid", "worker.pid"):
-                        self.assertFalse((self.bin / marker).exists(), marker)
-                    for kind in ("worker", "worker-execution", "audit", "advice"):
-                        self.assertFalse((self.repo / ".git" / f"agent-tooling-design-{kind}.json").exists(), kind)
-                    self.assertEqual(result.returncode, 2)
-                    self.assertIn("disclosure", result.stderr)
-                    self.assertNotIn("Private log canary", result.stderr)
-                    self.assertNotIn("Prove assigned worker results", result.stderr)
-                    self.assertNotIn("tracked evidence", result.stderr)
+            with self.subTest(host=host):
+                self.cli("log", body=f"Private log for {host}", check=True)
+                for kind in ("audit", "advice"):
+                    result = self.hook(host=host)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("Private log", result.stdout + result.stderr)
+                    self.assertTrue(self.record(kind)["worker_provenance"]["task_id"])
+                self.assertEqual(self.gate().returncode, 0)
 
-    def test_anonymous_evidence_must_match_live_issue_exactly(self):
+    def test_only_matching_public_issue_supplies_research(self):
         evidence = self.bin / "anonymous.json"
         self.env["DESIGN_PUBLIC_FIXTURE"] = str(evidence)
-        for body in ("", json.dumps({**self.doc, "body": self.doc["body"].rstrip()}),
-                     json.dumps({**self.doc, "html_url": self.doc["html_url"] + "0"})):
-            with self.subTest(response=body):
-                evidence.write_text(body)
-                (self.bin / "observed").unlink(missing_ok=True)
+        cases = (None, [], {**self.doc, "pull_request": {}},
+                 {**self.doc, "body": self.doc["body"].rstrip()},
+                 {**self.doc, "html_url": self.doc["html_url"] + "0"}, self.doc)
+        for index, issue in enumerate(cases):
+            with self.subTest(issue=issue):
+                self.cli("log", body=f"Review {index}", check=True)
+                evidence.write_text("" if issue is None else json.dumps(issue))
                 result = self.hook()
-                self.assertFalse((self.bin / "observed").exists(), "unverified issue reached reviewer")
-                self.assertIn("disclosure", result.stderr)
-                self.assertEqual(result.returncode, 2)
-        evidence.write_text(json.dumps(self.doc))
-        result = self.hook()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.record("audit")["verdict"], "PASS")
-
-    def disclosure_request(self, host="codex", role="auditor", session="fixture"):
-        result = self.hook(host=host, session=session)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn(f"{host} {role}", result.stderr)
-        match = re.search(r"design-disclosure: [a-f0-9]{32} Approve", result.stderr)
-        self.assertIsNotNone(match, result.stderr)
-        return match.group()
-
-    def submit(self, prompt, host="codex", session="fixture"):
-        payload = {"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": prompt}
-        return subprocess.run(["bash", str(self.plugin / ".agents/hooks/cancel-verdict-audit.sh")],
-                              cwd=self.repo, env={**self.env, "BOXLITE_HOOK_HOST": host},
-                              input=json.dumps(payload), capture_output=True, check=True, text=True, timeout=15)
-
-    def test_private_disclosure_is_scoped_and_single_use(self):
-        self.offline()
-        approve = self.disclosure_request()
-        self.submit(approve, session="other")
-        self.submit(approve, host="claude")
-        self.submit(approve + "\nUnrelated text")
-        self.assertEqual(self.disclosure_request(), approve)
-        self.assertFalse((self.bin / "observed").exists())
-        self.assertIn("decision recorded", self.submit(approve).stdout)
-        self.assertNotEqual(self.disclosure_request(session="other"), approve)
-        with ThreadPoolExecutor(2) as pool:
-            runs = list(pool.map(lambda _: self.hook(), range(2)))
-        self.assertEqual(sorted(run.returncode for run in runs), [0, 2], [run.stderr for run in runs])
-        self.assertEqual(self.record("audit")["verdict"], "PASS")
-        receipt = self.record("worker-execution")
-        self.assertTrue(receipt["broker_calls"])
-        self.submit(approve)
-        advice = self.disclosure_request(role="advisor")
-        self.assertNotEqual(approve, advice)
-        self.assertEqual(receipt, self.record("worker-execution"))
-        self.assertNotEqual(self.gate().returncode, 0)
-        self.submit(advice)
-        result = self.hook()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.gate().returncode, 0)
-
-    def test_private_disclosure_rechecks_inputs_and_recipient(self):
-        self.offline()
-        approve = self.disclosure_request()
-        for path, suffix in ((self.repo / "source.txt", "new tracked evidence"),
-                             (self.plugin / ".agents/design-worker-policy.json", " ")):
-            self.submit(approve)
-            path.write_text(path.read_text() + suffix)
-            current = self.disclosure_request()
-            self.assertNotEqual(approve, current)
-            approve = current
-        self.submit(approve)
-        self.doc["body"] += "\n"
-        (self.bin / "document.json").write_text(json.dumps(self.doc))
-        revised = self.disclosure_request()
-        self.assertNotEqual(revised, approve)
-        self.submit(revised)
-        self.cli("log", body="Revised research", check=True)
-        logged = self.disclosure_request()
-        self.assertNotEqual(logged, revised)
-        self.submit(logged)
-        claude = self.disclosure_request("claude")
-        self.assertNotEqual(logged, claude)
-        self.assertFalse((self.bin / "observed").exists())
-        self.submit(claude, host="claude")
-        result = self.hook(host="claude")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.record("worker-execution")["host"], "claude")
-
-    def test_private_disclosure_decline_and_expiry(self):
-        self.offline()
-        clock = self.bin / "clock"
-        date = self.bin / "date"
-        date.write_text('#!/bin/sh\ncat "$(dirname "$0")/clock"\n')
-        date.chmod(0o755)
-        clock.write_text("1000")
-        approve = self.disclosure_request()
-        clock.write_text("1299")
-        self.assertIn("decision recorded", self.submit(approve).stdout)
-        clock.write_text("1300")
-        renewed = self.disclosure_request()
-        self.assertNotEqual(approve, renewed)
-        self.submit(approve)
-        self.submit(renewed.replace("Approve", "Decline"))
-        self.submit(renewed)
-        result = self.hook()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("declined", result.stderr)
-        self.assertFalse((self.bin / "observed").exists())
-
-    def test_private_disclosure_cannot_replay_after_worker_failure(self):
-        self.offline()
-        approve = self.disclosure_request()
-        self.submit(approve)
-        (self.bin / "mode").write_text("nonzero")
-        result = self.hook()
-        self.assertIn("worker failed", result.stderr)
-        self.assertEqual((self.bin / "observed").read_text(), "nonzero")
-        (self.bin / "mode").unlink()
-        self.submit(approve)
-        self.assertNotEqual(self.disclosure_request(), approve)
-        self.assertEqual((self.bin / "observed").read_text(), "nonzero")
-
-    def test_private_disclosure_rejects_malformed_acceptance(self):
-        self.offline()
-        self.submit(self.disclosure_request())
-        path, = (self.repo / ".git").glob("agent-tooling-design-disclosure-*.json")
-        accepted = json.loads(path.read_text())
-        self.assertEqual(accepted["status"], "accepted")
-        for content in ("", "{", json.dumps({**accepted, "response": ""})):
-            with self.subTest(content=content[:1]):
-                path.write_text(content)
-                self.assertEqual(self.hook().returncode, 2)
-                self.assertFalse((self.bin / "observed").exists())
-                self.assertEqual(path.read_text(), content)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                task = (self.bin / "task.txt").read_text()
+                inventory = json.loads(task.split("UNTRUSTED_RESEARCH_INVENTORY_JSON:\n", 1)[1].splitlines()[0])
+                if issue == self.doc:
+                    self.assertEqual(inventory[0]["url"], self.doc["html_url"])
+                else:
+                    self.assertEqual(inventory, [])
 
     def test_owned_roles_and_exact_snapshot(self):
         for host in ("codex", "claude"):

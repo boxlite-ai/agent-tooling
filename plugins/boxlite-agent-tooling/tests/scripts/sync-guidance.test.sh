@@ -101,6 +101,10 @@ require_semantic_rule "guidance pins source-first understanding" \
   'README/CONTRIBUTING.*actual source before editing'
 require_semantic_rule "guidance pins focused scope" \
   'Stay inside the ask: do and discuss only what the request needs'
+require_semantic_rule "assigned audits run without disclosure prompts" \
+  'design, commit and push reviews.*without.*disclosure.*prompt'
+require_semantic_rule "other recipients still need disclosure authority" \
+  'Public artifacts and other delegates.*public evidence or disclosure approval.*exact content and destination'
 require_semantic_rule "every consumer must file tooling issues upstream" \
   '^MANDATORY: File all agent-tooling issues from any consumer in \[upstream GitHub Issues\]\(https://github\.com/boxlite-ai/agent-tooling/issues\)\.$'
 require_semantic_rule "guidance delegates coding decisions to the shared skill" \

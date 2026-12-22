@@ -175,8 +175,4 @@ print(cwd)
   exit 2
 }
 [[ -n "$selection" ]] || exit 0
-# Public reviews need no reply. Only a host session can request private disclosure.
-# shellcheck source=../lib/verdict-audit-state.sh
-source "$plugin_root/.agents/lib/verdict-audit-state.sh" || exit 2
-scope="$(verdict_audit_scope_from_hook_payload "$payload" "$selection" 2>/dev/null)" || scope=''
-exec "$python" -I "$plugin_root/scripts/design-worker.py" "$host" "$selection" "$scope"
+exec "$python" -I "$plugin_root/scripts/design-worker.py" "$host" "$selection"

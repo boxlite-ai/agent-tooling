@@ -15,7 +15,6 @@ Policy: `boxlite-design-doc`; commands: [Contributing](../CONTRIBUTING.md#pull-r
 | Record in worktree Git directory | Binding / validation |
 | --- | --- |
 | `agent-tooling-design-doc.json` | Canonical root, branch/detached HEAD, readable nonempty provider content, leading TL;DR under 40 words. |
-| `agent-tooling-design-disclosure-<scope>.json` | Session-scoped decision to share one frozen review with one host role. The request contains identifiers and hashes. |
 | `agent-tooling-design-audit.json` | Root, branch, URL, live-content SHA-256; automatic results require worker provenance, while human overrules retain their binding. |
 | `agent-tooling-design-advice.json` | Fresh advice bound to the verdict and its worker task ID, with advisor provenance; overrules need none. |
 | `agent-tooling-design-worker.json` | Owned task ID, exact snapshot, review and collection deadlines, consumed or aborted status; only the owning task aborts it, and an unreadable record fails runs and the edit gate with one diagnostic naming it. |
@@ -107,7 +106,11 @@ Tasks supply deadlines and frame untrusted records.
 
 Mechanism and trade-off gaps keep their usual severity.
 
-Design auditors, advisors, and commit or push auditors read the full design and log. Use public evidence or approval that covers every recipient.
+Required design, commit and push reviews run automatically under the [disclosure policy](../guidance/workflow.md#disclosure).
+Reviewers may receive private task inputs, including the design, research log, checkout paths, session identifiers and source evidence.
+For example, changing a staged file can require a fresh audit without another disclosure prompt.
+
+Publication and optional delegation need separate authority.
 
 In Notion, place the Markdown table in a top-level code block.
 
@@ -291,7 +294,13 @@ Run the exact action printed by the edit gate:
 bash "/absolute/installed/plugin/scripts/design-doc.sh" run
 ```
 
-The host Bash hook derives the role and checks [disclosure](#private-design-disclosure) before launching a fresh CLI. The command itself only reports status.
+The host Bash hook selects the role and launches a fresh CLI before the shell command runs. The command itself only reports status.
+
+The configured model service can receive private inputs before shell approval, even if the host later denies the command.
+Use a service trusted for the checkout. Its account and permissions can differ from the parent's.
+
+Only an exact anonymous issue URL and body match lets the worker use prefetched research.
+With a private design or mismatched issue, review proceeds with an empty research cache.
 
 The hook distinguishes executable runner commands from literal arguments and quoted examples using the shared shell scanner.
 Only the exact canonical action launches a worker; prefixes, suffixes, compound execution, and evaluated runner payloads are denied.
@@ -334,10 +343,7 @@ flowchart LR
     A[Exact Bash action] --> B[Host-owned supervisor]
     B --> C[Freeze public research]
     C --> D[Capture design and log]
-    D -->|Audit, advice, referee| T[Freeze tracked source locally]
-    T --> P{Exact public design or consumed approval?}
-    P -->|Yes| E[Claim and launch fresh worker]
-    P -->|No| R[Stop before launch and request approval]
+    D -->|Audit, advice, referee| E[Freeze tracked source and launch fresh worker]
     D -->|Shrink| H[Reserve local design draft]
     H --> I[Approved publication and complete ordinary review]
     I --> D
@@ -353,28 +359,6 @@ flowchart LR
 
 Python's standard library owns bounded streams, typed MCP messages, and Windows Job Objects; Bash/JQ retain validation and atomic state publication.
 This runtime dependency avoids separate platform-specific JSON and process supervisors.
-
-#### Private design disclosure
-
-The pre-tool hook can run before shell approval. Check [disclosure](../guidance/workflow.md#disclosure) for every input before requesting a run.
-
-| Design evidence | Launch rule |
-| --- | --- |
-| Anonymous GitHub issue URL and body exactly match the registered live snapshot | Proceed with the usual assignment checks. Public proof covers only the design body. |
-| Notion, Linear, private GitHub, offline research, failed anonymous read or mismatched revision | Require a matching typed approval before invoking the reviewer or exposing its broker. |
-| Missing session, refusal, silence or invalid state | Keep the worker blocked. |
-
-For example, a Notion review stops after local capture. Inspect the design and log with `design-doc.sh show`, then check the tracked checkout, history and configured model service.
-
-1. Read the displayed role, host, snapshot, tree, HEAD and destination profile. Each request lasts five minutes from creation.
-2. In the same session, type `design-disclosure: <request-id> Approve` or `design-disclosure: <request-id> Decline`. A decline blocks that request.
-3. After approval, retry the exact action. The hook compares the checkout, branch, URL, design, log, review state, source and destination again.
-
-The transaction spends approval once before launch, even if setup later fails. A new role, changed inputs or expired approval requires a fresh request.
-
-The profile digest covers the installed policy and worker environment. It cannot attest to provider-side routing.
-
-Disclosure grants permission to share the specified inputs. The assigned verdict and advice still control edits.
 
 #### Worker profile
 
