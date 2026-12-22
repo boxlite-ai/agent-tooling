@@ -1,7 +1,8 @@
-"""Resolve edit targets to distinct Git worktrees before checking any approval."""
+"""Resolve edit targets to managed worktrees and their shared installation revisions."""
 
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -57,6 +58,43 @@ def owner(directory):
     return None
 
 
+def shared_revision(root, common):
+    """Only confirmed absence of both markers exempts an independent checkout."""
+    local = root / ".agent-tooling"
+    cache = common / "agent-tooling"
+    profile_dir, installation = entry(local), entry(cache)
+    if profile_dir is None and installation is None:
+        return None
+    if profile_dir is not None:
+        if not stat.S_ISDIR(profile_dir.st_mode):
+            raise ValueError("invalid .agent-tooling directory")
+        for name in ("profile.json", "hold"):
+            info = entry(local / name)
+            if info is not None and not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"invalid {name}")
+    if installation is None or not stat.S_ISDIR(installation.st_mode):
+        raise ValueError("missing shared installation")
+    record = cache / "current"
+    if not stat.S_ISREG(record.lstat().st_mode):
+        raise ValueError("invalid installation record")
+    with record.open("rb") as stream:
+        revision = stream.read(42).removesuffix(b"\n")
+    if not re.fullmatch(rb"[0-9a-f]{40}", revision):
+        raise ValueError("invalid installation revision")
+    checkout = cache / revision.decode("ascii")
+    hooks = checkout / "plugins" / "boxlite-agent-tooling" / ".githooks"
+    if not stat.S_ISDIR(checkout.lstat().st_mode) or not hooks.is_dir():
+        raise ValueError("missing cached tooling checkout")
+    # Inspect metadata only. A target repository cannot supply executable gate code.
+    head = subprocess.check_output(
+        ["git", "--git-dir", checkout / ".git", "rev-parse", "--verify", "HEAD^{commit}"],
+        stdin=subprocess.DEVNULL,
+    )
+    if head.removesuffix(b"\n") != revision:
+        raise ValueError("cached tooling revision mismatch")
+    return revision
+
+
 def worktrees(cwd, targets):
     roots = {}
     for target in targets:
@@ -69,12 +107,19 @@ def worktrees(cwd, targets):
             if root is not None:
                 roots[root] = None
     for root in roots:
-        top = subprocess.check_output(
-            ["git", "-C", root, "rev-parse", "--show-toplevel"], stdin=subprocess.DEVNULL
-        ).removesuffix(b"\n")
-        if not top or b"\n" in top or b"\r" in top or not root.samefile(os.fsdecode(top)):
+        top, common = subprocess.check_output(
+            ["git", "-C", root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+            stdin=subprocess.DEVNULL,
+        ).removesuffix(b"\n").split(b"\n")
+        shared = Path(os.fsdecode(common))
+        if b"\r" in top + common or not shared.is_absolute() or not root.samefile(os.fsdecode(top)):
             raise ValueError("unconfirmed worktree")
-        yield top
+        try:
+            revision = shared_revision(root, shared)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            raise ValueError(f"repair agent-tooling in {root!s}: {error}") from error
+        if revision is not None:
+            yield revision + b" " + top
 
 
 if __name__ == "__main__":

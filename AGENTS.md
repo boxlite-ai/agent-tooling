@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=b888da898302-dirty sha256=007661ebe9b7 -->
+<!-- agent-tooling:guidance:begin rev=019dfcecd2f2-dirty sha256=70dad9f7b292 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -177,7 +177,8 @@ Scope:
 
 ### Disclosure
 
-- Public artifacts and delegates need public evidence or disclosure approval for the exact content and destination.
+- Run required design, commit and push reviews without a disclosure prompt. Configured auditors, advisors and referees may receive their assigned inputs, including retries.
+- Public artifacts and other delegates need public evidence or disclosure approval for the exact content and destination.
 - This covers private messages, memory citations, local paths, internal context, and paraphrases.
 - Omit uncertain material.
 - Edits invalidate approval; task authorization and hook passes grant none.

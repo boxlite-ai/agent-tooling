@@ -46,9 +46,11 @@ targets="$(jq -er --arg tool "$tool" '
   <<<"$payload")" || deny 'missing or invalid edit targets'
 owners="$(python3 -I -X utf8 "$plugin_root/.agents/lib/edit_scope.py" "$cwd" <<<"$targets")" \
   || deny 'cannot determine target worktrees'
-# Only scratch, memory and plan paths outside all repositories have no owner.
+# No managed targets. Leave unrelated projects untouched, including their state directories.
 [[ -n "$owners" ]] || exit 0
 
+# shellcheck source=../lib/tooling-profile.sh
+source "$plugin_root/.agents/lib/tooling-profile.sh" || deny 'installation checks unavailable'
 # shellcheck source=../lib/verdict-audit-state.sh
 source "$plugin_root/.agents/lib/verdict-audit-state.sh" || deny 'state library unavailable'
 # shellcheck source=../lib/audit-report-scope.sh
@@ -129,7 +131,16 @@ design_decision() {
 
 # A successful approval or overrule only clears this owner. Keep the report
 # exception above scoped to the invoking task and the complete target list.
-while IFS= read -r owner <&3; do
+while IFS= read -r record <&3; do
+  # A fixed revision prefix keeps spaces and tabs in the worktree path intact.
+  revision="${record%% *}"
+  owner="${record#* }"
+  profile="$owner/.agent-tooling/profile.json"
+  if [[ -e "$profile" ]]; then
+    tooling_profile_read "$profile" || deny "repair agent-tooling: $tooling_profile_error"
+  fi
+  tooling_hold_read "$owner/.agent-tooling/hold" || deny "repair agent-tooling: $tooling_profile_error"
+  [[ -z "$hold_sha" || "$hold_sha" == "$revision" ]] || deny 'repair agent-tooling: hold revision is not installed'
   status=0
   request="$(design_doc_binding edit "$owner")" || status=$?
   (( status != 0 )) || continue

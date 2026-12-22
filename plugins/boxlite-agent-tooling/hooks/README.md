@@ -62,12 +62,12 @@ flowchart LR
     edit["Repository edit"]
     route["Match PreToolUse<br/>in the host manifest"]
     gate["preflight-design-doc.sh"]
-    valid{"Every target worktree<br/>has design approval?"}
+    valid{"Every managed target<br/>has design approval?"}
     allow["Continue edit"]
     deny["Identify the blocked worktree<br/>and recovery steps"]
     edit dispatch@-->|"Tool call"| route
     route invoke@-->|"JSON on stdin"| gate
-    gate check@-->|"Resolve target owners"| valid
+    gate check@-->|"Resolve owners and check installations"| valid
     valid accept@-->|"Yes"| allow
     valid reject@-->|"No"| deny
 ```
@@ -86,6 +86,7 @@ distinguish `git commit` from an unrelated command.
 | `PreToolUse` / `Read`, `Bash`, `Write`, `WebFetch`, `WebSearch`, `apply_patch`, `TaskStop` | [audit-privacy.sh](../.agents/hooks/audit-privacy.sh): no personal identifiers or key requests in design auditor and advisor probes |
 | `PreToolUse` / editor or patch tools | [preflight-design-doc.sh](../.agents/hooks/preflight-design-doc.sh) |
 | `PreToolUse` / `Bash` | [preflight-commit-push.sh](../.agents/hooks/preflight-commit-push.sh), [preflight-pr-review.sh](../.agents/hooks/preflight-pr-review.sh) |
+| `PreToolUse`, `PostToolUse` / `AskUserQuestion` (Claude) | [pr-review-question.sh](../.agents/hooks/pr-review-question.sh) binds the call to a pending PR review and checks its answer. Other questions pass through. |
 | `PostToolUse` / `Bash` | [post-remote-write-watch.sh](../.agents/hooks/post-remote-write-watch.sh), [record-test-run.sh](../.agents/hooks/record-test-run.sh) |
 | `PostToolUseFailure` / `Bash` (Claude) | [record-test-run.sh](../.agents/hooks/record-test-run.sh) |
 | `Stop` | [stop-gate.sh](../.agents/hooks/stop-gate.sh) |

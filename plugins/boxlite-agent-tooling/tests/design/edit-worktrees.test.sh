@@ -59,12 +59,18 @@ add_files() {
 parent="$scratch/parent"
 child="$parent/nested checkout"
 other="$scratch/other"
+plain="$scratch/plain"
+git init -qb main "$plain"
 for repo in "$parent" "$other"; do
   git init -qb main "$repo"
   git -C "$repo" -c core.hooksPath=/dev/null -c user.name=test \
     -c user.email=test@example.invalid commit --allow-empty -qm initial
+  bash "$plugin/tests/design/fixtures/install-tooling.sh" "$repo"
 done
+mkdir "$parent/.agent-tooling"
+printf '%s\n' '{"tooling":{"repository":"boxlite-ai/agent-tooling","ref":"main"}}' > "$parent/.agent-tooling/profile.json"
 git -C "$parent" worktree add -qb nested "$child"
+git -C "$parent" worktree add -qb sibling "$scratch/sibling"
 approve "$child"
 ln -s "$parent/target.py" "$child/link"
 ln -s "$other" "$child/dir-link"
@@ -78,11 +84,23 @@ move="*** Begin Patch
 *** End Patch"
 mixed="$(add_files "$child/a.py" "$other/b.py")"
 for manifest in hooks.json codex-hooks.json; do
+  probe 'independent repo without tooling' "$child" 0 Write "$plain/new.py"
+  probe 'unmanaged repo as caller and owner' "$plain" 0 Edit 'local.py'
+  check_eq 'no design lookup for an unmanaged owner' "$(cat "$READS")" ""
+  check_eq 'no recovery state in the unmanaged repo' "$(git -C "$plain" status --porcelain)" ""
+  probe 'unmanaged and approved' "$parent" 0 apply_patch "$(add_files "$plain/a" "$child/b")"
+  check_eq 'only the managed owner needs approval' "$(grep -c fetch "$READS" || :)" 1
+  probe 'unmanaged then unapproved' "$child" 2 apply_patch "$(add_files "$plain/a" "$other/b")"
+  check_contains 'skip to the unapproved worktree' "$(cat "$scratch/err")" "$other"
+  probe 'unapproved then unmanaged' "$child" 2 apply_patch "$(add_files "$other/b" "$plain/a")"
+  probe 'linked worktree inherits installation only' "$plain" 2 Write "$scratch/sibling/src.py"
+  probe 'two linked owners need separate approvals' "$child" 2 apply_patch \
+    "$(add_files "$child/a" "$scratch/sibling/b")"
   probe 'approved nested owner' "$parent" 0 Edit "$child/src/new.py"
   probe 'relative path to nested owner' "$parent" 0 NotebookEdit 'nested checkout/a.ipynb'
   probe 'approved caller cannot authorize parent' "$child" 2 Write "$parent/a.py"
   check_contains 'deny identifies affected checkout' "$(cat "$scratch/err")" "$parent"
-  probe 'independent target requires approval' "$child" 2 MultiEdit "$other/file"
+  probe 'independent managed target requires approval' "$child" 2 MultiEdit "$other/file"
   probe 'unapproved second owner' "$child" 2 apply_patch "$mixed"
   probe 'unapproved first owner' "$child" 2 apply_patch "$(add_files "$other/b.py" "$child/a.py")"
   probe 'move destination needs approval' "$child" 2 apply_patch "$move"
@@ -111,4 +129,29 @@ for manifest in hooks.json codex-hooks.json; do
 done
 git -C "$other" switch -qc changed
 probe 'stale second approval' "$child" 2 apply_patch "$mixed"
+approve "$parent"
+probe 'main approval cannot cover a linked owner' "$parent" 2 Write "$scratch/sibling/new.py"
+probe 'both approved linked owners' "$plain" 0 apply_patch "$(add_files "$child/a" "$parent/b")"
+check_eq 'shared installation keeps two live checks' "$(grep -c fetch "$READS" || :)" 2
+cache="$parent/.git/agent-tooling"
+revision="$(cat "$cache/current")"
+mkdir "$child/.agent-tooling"
+printf 'invalid\n' > "$child/.agent-tooling/profile.json"
+probe 'broken linked profile' "$plain" 2 Write "$child/file"
+cp "$parent/.agent-tooling/profile.json" "$child/.agent-tooling/profile.json"
+printf '%040d\n' 1 > "$child/.agent-tooling/hold"
+probe 'unadopted local hold' "$plain" 2 Write "$child/file"
+printf '%s\n' "$revision" > "$child/.agent-tooling/hold"
+probe 'matching linked hold' "$plain" 0 Write "$child/file"
+printf 'invalid\n' > "$cache/current"
+probe 'malformed shared revision' "$child" 2 Write "$parent/file"
+check_contains 'repair names the affected worktree' "$(cat "$scratch/err")" "$parent"
+mv "$cache/current" "$cache/saved"
+probe 'incomplete installation' "$child" 2 Write "$parent/file"
+printf '%s\n' "$revision" > "$cache/current"
+mv "$cache/$revision" "$cache/offline"
+probe 'missing shared checkout' "$plain" 2 Write "$child/file"
+mv "$cache" "$scratch/saved-installation"
+probe 'profile without installation' "$plain" 2 Write "$parent/file"
+check_contains 'missing installation names the target' "$(cat "$scratch/err")" "$parent"
 assert_result

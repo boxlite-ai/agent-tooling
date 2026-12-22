@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # PreToolUse hook: keep published GitHub writing as concise as reply summaries,
-# then gate `gh pr create` / `edit` / `ready` on a typed review acknowledgment.
+# then gate `gh pr create` / `edit` / `ready` on a local review choice.
 #
 # Draft PRs skip acknowledgment but must pass the writing and size checks.
 #
 # Flow on a missing-review denial:
 #   1. Hook denies the gh tool call.
-#   2. The host prompt hook records the human's typed confirmation in the
+#   2. The host hook records the human's choice in the
 #      request bound to this checkout, target, and head.
 #   3. On retry, the gate rechecks the target and consumes the request once.
 #
@@ -1599,7 +1599,7 @@ fi
 if (( protected_ack_count > 1 )); then
   deny "Multiple non-draft gh pr operations were found in one shell command.
 Run each create/edit/ready operation as a separate command so each consumes its
-own typed PR-review acknowledgment. Nothing from this command was authorized."
+own PR review choice. Nothing from this command was authorized."
 fi
 
 # Supported authorization boundary: exactly one top-level simple command with
@@ -1717,15 +1717,17 @@ request_spec="$(jq -nc --arg repo "$repo_root" --arg branch "$branch" --arg head
   --argjson target "$(pr_target_binding "$pr_target")" \
   --arg session "$(jq -r '.session_id // ""' <<<"$payload")" \
   --arg body_sha256 "$publish_body_sha256" \
-  '{binding:{repo:$repo,branch:$branch,head:$head,session:$session,target:$target},prefix:"reviewed:",fallback:"keep-draft"}
+  '{binding:{repo:$repo,branch:$branch,head:$head,session:$session,target:$target},prefix:"pr-review:",fallback:"keep-draft"}
    | if $body_sha256 != "" then .binding.body_sha256 = $body_sha256 else . end')"
 review_request="$(timed_user_prompt request "$request_file" "$request_spec" 2>&1)" || deny "$review_request"
 request_id="$(jq -er .id <<<"$review_request")" || exit 2
-timer_instruction="$(user_question instruction "$tooling_root" "$review_request")" || exit 2
 case "$(jq -r .status <<<"$review_request")" in
   expired) deny "Review confirmation timed out. Leave the PR in draft or uncreated." ;;
   accepted) ;;
-  *) deny "$timer_instruction
+  declined) reason="$(user_question render "$tooling_root" questions/pr-review-declined)" || exit 2
+            deny "$reason" ;;
+  *) timer_instruction="$(user_question instruction "$tooling_root" "$review_request")" || exit 2
+     deny "$timer_instruction
 $ack_instruction" ;;
 esac
 

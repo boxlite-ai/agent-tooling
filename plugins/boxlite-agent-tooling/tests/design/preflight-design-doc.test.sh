@@ -8,6 +8,7 @@ trap 'rm -rf "$scratch"' EXIT
 source "$plugin/tests/design/fixtures/worker-fixture.sh"
 mkdir "$scratch/repo" "$scratch/bin"
 git -C "$scratch/repo" init -q
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$scratch/repo" || exit 1
 git -C "$scratch/repo" -c core.hooksPath=/dev/null -c user.name=test \
   -c user.email=test@example.invalid commit -qm initial --allow-empty
 export DOC_RESPONSE="$scratch/doc.json"
@@ -76,7 +77,7 @@ check_input Write "$(path_input file_path "$outside/notes.md")" allow
 check_input MultiEdit "$(path_input file_path "$outside/new/dir/notes.md")" allow
 check_input NotebookEdit "$(path_input notebook_path "$outside/notes.ipynb")" allow
 check_input apply_patch "$(patch_input $'*** Begin Patch\n*** Add File: '"$outside"$'/a.txt\n+a\n*** End Patch')" allow
-# A target inside any repository, or one that cannot be resolved, keeps the gate.
+# A managed target, or one that cannot be resolved, keeps the gate.
 check_input Write "$(path_input file_path "$scratch/repo/source.py")" deny
 check_input Write "$(path_input file_path source.py)" deny
 check_input Edit "$(path_input file_path "$outside/repo-link/source.py")" deny
@@ -360,6 +361,7 @@ said 'a typed first line records the choice' \
   "$(typed "$(printf 'design-decision: %s Overrule the gaps are acceptable\nthanks' "$decision_id")")" 'recorded "'
 # Applying the pending decision only clears the first owner of this patch.
 git init -q "$scratch/unbound" || exit 1
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$scratch/unbound" || exit 1
 check_input apply_patch "$(patch_input "*** Begin Patch
 *** Add File: source.py
 +code

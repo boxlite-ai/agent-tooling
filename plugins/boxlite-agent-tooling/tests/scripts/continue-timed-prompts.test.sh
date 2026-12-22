@@ -35,13 +35,29 @@ jq -nc --arg id "$(jq -r .id <<<"$request")"   '{hook_event_name:"UserPromptSubm
 out="$(stop)"
 jq -e '.decision=="block" and (.reason|contains("chose Split PR"))' <<<"$out" >/dev/null
 [[ -z "$(stop)" ]]
-spec="$(jq '.prefix="reviewed:"|.fallback="keep-draft"' <<<"$spec")"
+spec="$(jq '.prefix="pr-review:"|.fallback="keep-draft"' <<<"$spec")"
 state="$repo/.agents/state/pr-review-request.json"
-bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec" >/dev/null
+request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec")"
+out="$(BOXLITE_HOOK_HOST=generic stop)"
+jq -e --argjson request "$request" '
+  ($request.id[:12]) as $ref | .decision == "block" and (.reason |
+    contains("Have you reviewed") and contains("Keep draft [\($ref)]")
+    and contains("Reviewed, proceed [\($ref)]") and contains($request.deadline | tostring))
+' <<<"$out" >/dev/null
 jq '.created_at -= 301 | .deadline -= 301' "$state" > "$scratch/expired"
 mv "$scratch/expired" "$state"
 out="$(stop)"
 jq -e '.decision=="block" and (.reason|contains("No review acknowledgment was granted"))' <<<"$out" >/dev/null
+[[ -z "$(stop)" ]]
+id="$(bash "$plugin/scripts/timed-user-prompt.sh" renew "$state" "$(jq -r .id <<<"$request")" \
+  'Ask me again.' | jq -r .id)"
+jq -nc --arg prompt "Keep draft [${id:0:12}]" \
+  '{hook_event_name:"UserPromptSubmit",session_id:"test",prompt:$prompt}' |
+  bash "$plugin/.agents/hooks/cancel-verdict-audit.sh" >/dev/null
+out="$(stop)"
+jq -e '.decision=="block" and (.reason | ascii_downcase | contains("draft") and (contains("split") | not))' \
+  <<<"$out" >/dev/null
+jq -e '.status == "declined" and .fallback_delivered and .accepted_at == null' "$state" >/dev/null
 [[ -z "$(stop)" ]]
 # A design decision keeps the agent working until its deadline, then keeps edits blocked.
 spec="$(jq '.prefix="design-decision:"|.fallback="keep-blocked"' <<<"$spec")"
