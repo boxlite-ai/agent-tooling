@@ -88,7 +88,7 @@ See [design operations](docs/design-and-pr-gates.md#design-operations), [accepte
 
 Forks follow the same flow; body edits retain SHA acknowledgment; description quality and maintainer approval remain separate.
 
-Local `reviewed:` acknowledgment uses the distinct [timed-confirmation flow](docs/timed-confirmations.md#timed-confirmations).
+For [local PR review](docs/timed-confirmations.md#local-pr-review), answer the agent’s question with **Keep draft** or **Reviewed, proceed**.
 
 ### Example PR description
 

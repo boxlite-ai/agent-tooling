@@ -45,6 +45,10 @@ if scope="$(verdict_audit_scope_from_hook_payload "$payload" "$cwd" 2>/dev/null)
   receipt="$(verdict_audit_read_single_record "$question_receipt" 2>/dev/null)" || receipt='{}'
 fi
 if QUESTION_RECEIPT="$receipt" python3 -IB "$plugin/scripts/question-research.py" check "${question_epoch:-}" <<<"$payload"; then
+  # Bind a single-use Claude review only after the whole batch passes.
+  if [[ "$host" == claude && "$event" == PreToolUse ]]; then
+    exec bash "$plugin/.agents/hooks/pr-review-question.sh" <<<"$payload"
+  fi
   exit 0
 fi
 user_question research "$plugin" "$scope_args" >&2

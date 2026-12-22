@@ -28,7 +28,7 @@ printf '8.8.8.8 200\n' >&2
 SH
 chmod +x "$scratch/bin/curl"
 export PATH="$scratch/bin:$PATH"
-cd "$scratch/repo"
+cd -P "$scratch/repo"
 git init -q
 echo '.agents/state/' > .gitignore
 git add .gitignore
@@ -37,7 +37,7 @@ url=https://example.org/manual
 ask='Which private ask should remain?'
 valid="Recommendation — Batch writes | Why — Writes are frequent | Trade-off — Reads may lag | Source — [Guide]($url) | Question — $ask"
 display="$(jq -er '.hooks.MessageDisplay[].hooks[].command' "$plugin/hooks/hooks.json")"
-reader="$scratch/reader/scripts/question-research.sh"
+fixture_reader="$scratch/reader/scripts/question-research.sh"
 
 event() {
   jq -nc --arg id "$session" --arg cwd "$PWD" --arg event "$1" --argjson data "$2" \
@@ -47,13 +47,16 @@ prompt() {
   event UserPromptSubmit '{"prompt":"Plan how to update"}' |
     BOXLITE_HOOK_HOST="$host" bash "$plugin/.agents/hooks/cancel-verdict-audit.sh" >/dev/null
 }
-run_tool() {
+send_call() {
   local cmd
   cmd="$(jq -er --arg tool "$tool" '.hooks.PreToolUse[] | select(.matcher as $m | $tool | test($m)) |
     .hooks[] | .command | select(contains("/question-research.sh"))' "$manifest")"
-  event PreToolUse "$(jq -nc --arg tool "$tool" --arg key "$key" --args \
-    '{tool_name:$tool,tool_input:{questions:[$ARGS.positional[] | {($key):.}]}}' "$@")" |
+  event PreToolUse "$(jq -nc --arg tool "$tool" --argjson input "$1" \
+    '{tool_name:$tool,tool_use_id:"call_review",tool_input:$input}')" |
     bash -c "$cmd"
+}
+run_tool() {
+  send_call "$(jq -nc --arg key "$key" --args '{questions:[$ARGS.positional[] | {($key):.}]}' "$@")"
 }
 denied() {
   local rc=0
@@ -94,7 +97,7 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
     echo 'FAIL expected a single English response template' >&2
     exit 1
   fi
-  "$reader" "$ask" "$url" 'Exact ask?' "$url" 'Allow a | b?' "$url" > "$scratch/read"
+  "$fixture_reader" "$ask" "$url" 'Exact ask?' "$url" 'Allow a | b?' "$url" > "$scratch/read"
   grep -q 'example project' "$scratch/read"
   run_tool "$valid" >"$scratch/out"
   [[ ! -s "$scratch/out" ]]
@@ -145,7 +148,7 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
 done
 for bad in http://example.org/ https://user@example.org/ "$url?token=private" "$url#section" \
   "$url/empty" "$url/redirect" "$url/fail"; do
-  if bash "$reader" "$ask" "$url" "$ask" "$bad" >"$scratch/out" 2>"$scratch/err"; then
+  if bash "$fixture_reader" "$ask" "$url" "$ask" "$bad" >"$scratch/out" 2>"$scratch/err"; then
     echo 'unexpected evidence for failed batch' >&2; exit 1
   fi
   [[ ! -s "$scratch/out" ]]
@@ -156,7 +159,7 @@ echo 'PASS failed reads never publish a partial batch'
 # Check the published line against both the field parser and Stop's writing limits.
 example="$(sed -n 's/^> \(Recommendation — .*\)$/\1/p' "$plugin/docs/timed-confirmations.md")"
 example_url="${example#*](}"
-"$reader" "${example##*Question — }" "${example_url%%)*}" >/dev/null
+"$fixture_reader" "${example##*Question — }" "${example_url%%)*}" >/dev/null
 run_tool "$example"
 stop "$example" false >"$scratch/out"
 if grep -qE 'Structure limits broken|Research before asking' "$scratch/out"; then
@@ -185,19 +188,47 @@ control "$card"
 denied control "$(jq -c '.question="What should I do?"' <<<"$card")"
 echo 'PASS native escalation retains its separate decision path'
 
-# Even file-backed review on a long branch must fit the PR gate's recovery budget.
-request='{"id":"0123456789abcdef0123456789abcdef","deadline":1790000000,"spec":{"prefix":"reviewed:","fallback":"keep-draft"}}'
-instruction="$(user_question instruction "$plugin" "$request")"
+# Research must pass before Claude can reserve the one available review call.
+export BOXLITE_CLAUDE_LOCAL_TIMED_PROMPTS=1 CLAUDE_AFK_TIMEOUT_MS=300000
+state="$PWD/.agents/state/pr-review-request.json"
 review="$(user_question render "$plugin" pr/pr-review-question)"
-for suffix in '' " Review body SHA-256 $(printf '%064d' 0)."; do
-  ack="$(user_question render "$plugin" pr/pr-review-ack "review_question=$review$suffix" \
+for host in claude codex; do
+  session="review-$host"
+  if [[ "$host" == claude ]]; then
+    tool=AskUserQuestion; manifest="$plugin/hooks/hooks.json"
+    unset CODEX_THREAD_ID
+    export CLAUDE_CODE_SESSION_ID="$session"
+  else
+    tool=request_user_input_async; manifest="$plugin/hooks/codex-hooks.json"
+    unset CLAUDE_CODE_SESSION_ID
+    export CODEX_THREAD_ID="$session"
+  fi
+  prompt
+  spec="$(jq -nc --arg root "$PWD" --arg session "$session" --arg head "$(git rev-parse HEAD)" \
+    --arg branch "$(git branch --show-current)" '{prefix:"pr-review:",fallback:"keep-draft",
+      binding:{root:$root,session:$session,head:$head,branch:$branch}}')"
+  request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec")"
+  instruction="$(BOXLITE_HOOK_HOST="$host" user_question instruction "$plugin" "$request")"
+  card="$(sed -n 's/^[^{]*\({"questions":.*}\)$/\1/p' <<<"$instruction")"
+  denied send_call "$card"
+  jq -e '.status=="pending" and (has("review_tool")|not)' "$state" >/dev/null
+  title="$(jq -er '.questions[0] | .question // .title' <<<"$card")"
+  if [[ "$title" != *' | Question — '* ]]; then echo "FAIL $host review lacks research fields"; exit 1; fi
+  source_url="${title#*](}"
+  "$fixture_reader" "${title##*Question — }" "${source_url%%)*}" >/dev/null
+  send_call "$card"
+  jq -e --arg host "$host" '.status=="pending" and
+    (if $host=="claude" then .review_tool=="call_review" else has("review_tool")|not end)' "$state" >/dev/null
+  rm "$state"
+
+  # Even a file-backed review on a long branch must fit the recovery budget.
+  ack="$(user_question render "$plugin" pr/pr-review-ack "review_question=$review Review body SHA-256 $(printf '%064d' 0)." \
     'context=; the detailed diagnostic exceeded 1200 bytes')"
   bytes="$(printf '%s\n%s' "$instruction" "$ack" | wc -c)"
   if (( bytes > 1200 )); then
     printf 'FAIL timed research and review need %s bytes (limit 1200)\n' "$bytes" >&2
     exit 1
   fi
+  [[ "$instruction" == *'boxlite-research'* ]]
+  echo "PASS $host review requires a source read, preserves approval and fits the recovery budget"
 done
-[[ "$instruction" == *'boxlite-research'*'Recommendation | Why | Trade-off | Source | Question'* ]]
-[[ "$instruction" == *"reviewed: $(jq -r .id <<<"$request")"* ]]
-echo 'PASS research guidance fits the typed PR acknowledgment budget'

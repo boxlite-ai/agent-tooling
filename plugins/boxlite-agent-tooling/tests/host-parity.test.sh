@@ -396,19 +396,29 @@ else
   bad "no claude-only event reaches the Codex twin (found: $leaked)"
 fi
 
-# Managed timed questions share the typed prompt receiver on both hosts.
-for manifest in "$CLAUDE_HOOKS" "$CODEX_HOOKS" "$GENERIC_HOOKS"; do
-  if jq -e '[.hooks[][] | select(.matcher=="AskUserQuestion")] | length==0' "$manifest" >/dev/null; then
-    ok "managed question capture uses the prompt hook in $(basename "$manifest")"
-  else
-    bad "managed question capture uses the prompt hook in $(basename "$manifest")"
-  fi
-done
+# Claude binds reviews through the shared research hook, then checks answers separately.
+if jq -es '
+  def questions:
+    .hooks | map_values(map(select(.matcher == "AskUserQuestion" or
+      any(.hooks[]; .command | contains("pr-review-question.sh"))))) |
+    with_entries(select(.value != []));
+  [{matcher:"AskUserQuestion", hooks:[{type:"command",
+    command:"/usr/bin/env BOXLITE_HOOK_HOST=claude bash \"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/.agents/hooks/pr-review-question.sh\""
+  }]}] as $handler |
+  map(questions) == [{PostToolUse:$handler}, {}, {}] and
+  all(.[]; [.hooks.PreToolUse[] | select(.matcher as $m | "AskUserQuestion" | test($m)) |
+    .hooks[].command | endswith("/question-research.sh\"")] == [true])
+' "$CLAUDE_HOOKS" "$CODEX_HOOKS" "$GENERIC_HOOKS" >/dev/null; then
+  ok "question research precedes binding and only Claude handles native PR answers"
+else
+  bad "question research precedes binding and only Claude handles native PR answers"
+fi
 
-# Compare shared hooks after removing the Claude-only module and events.
+# Compare shared hooks after removing the Claude-only module, events and question.
 claude_normalized="$(jq -Sc --argjson claude_only "$claude_only_json" '
   del(.modules)
   | .hooks |= with_entries(select(.key as $k | $claude_only | index($k) | not))
+  | (.hooks.PreToolUse, .hooks.PostToolUse) |= map(select(.matcher != "AskUserQuestion"))
   | .hooks.SubagentStart[].hooks[] |=
     (if has("asyncRewake") then .async = .asyncRewake | del(.asyncRewake) else . end)
   | (.hooks[][].hooks[].command) |=

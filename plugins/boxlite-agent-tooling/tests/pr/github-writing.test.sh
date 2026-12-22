@@ -405,7 +405,7 @@ review_state=.agents/state/pr-review-request.json
 request_id="$(jq -r .id "$review_state")"
 bash -c '
   source "$1/.agents/lib/timed-user-prompt.sh"
-  timed_user_prompt prompt-reply "$2" "$3" "reviewed: $3 fixture validation"
+  timed_user_prompt prompt-reply "$2" "$3" "Reviewed, proceed"
 ' fixture "$PLUGIN" "$review_state" "$request_id" >/dev/null
 cp "$review_state" "$scratch/review-before"
 check 'privacy denial precedes acknowledgment consumption' \

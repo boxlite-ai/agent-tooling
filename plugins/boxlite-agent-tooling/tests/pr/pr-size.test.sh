@@ -84,7 +84,7 @@ rm .agents/state/pr-size-request.json
 context_command="env -C '$target_root' gh pr ready"
 export SIZE_TEST_LINES=400
 out="$(context_hook '{}')"
-[[ "$out" == *'reviewed:'* ]]
+[[ "$out" == *'Reviewed, proceed'* ]]
 [[ "$(jq -r .spec.binding.repo .agents/state/pr-review-request.json)" == "$target_root" ]]
 rm .agents/state/pr-review-request.json
 context_command="$plain_context_command"
@@ -111,7 +111,7 @@ rm .agents/state/pr-size-request.json
 export SIZE_TEST_LINES=400
 context_command='gh pr ready'
 out="$(context_hook "$context")"
-[[ "$out" == *'reviewed:'* ]] || {
+[[ "$out" == *'Reviewed, proceed'* ]] || {
   printf 'FAIL: the target checkout escaped review enforcement\n%s\n' "$out" >&2; exit 1;
 }
 [[ "$(jq -r .spec.binding.repo .agents/state/pr-review-request.json)" == "$target_root" ]]
@@ -156,7 +156,7 @@ Retry failed calls once. https://github.com/example/repo/issues/123"' ;;
         && [[ "$(jq -r .spec.binding.lines "$scratch/repo/.agents/state/pr-size-request.json")" == "$expected" ]]; } \
       || { [[ "$expected" != unknown && "$expected" -le 400 ]] \
         && { [[ "$operation" == create && -z "$out" ]] \
-          || [[ "$operation" != create && "$out" == *'reviewed:'* && "$out" != *'Bypass limit'* ]]; }; }; then
+          || [[ "$operation" != create && "$out" == *'Reviewed, proceed'* && "$out" != *'Bypass limit'* ]]; }; }; then
       printf 'PASS: %s / %s\n' "$label" "$operation"
     else
       printf 'FAIL: %s / %s: expected code size %s\n%s\n' "$label" "$operation" "$expected" "$out" >&2
@@ -272,7 +272,7 @@ out="$(call_hook 'gh pr ready')"
 [[ "$out" == *'Bypass limit'* && "$(jq -r .id "$state")" != "$id" ]]
 record_size "$(jq -r .id "$state")" 'Bypass limit' >/dev/null
 out="$(call_hook 'gh pr ready')"
-[[ "$out" == *'reviewed:'* && "$out" != *'Bypass limit'* ]] || {
+[[ "$out" == *'Reviewed, proceed'* && "$out" != *'Bypass limit'* ]] || {
   printf 'FAIL: size bypass did not preserve the separate review gate\n' >&2; exit 1;
 }
 export SIZE_TEST_BASE=1111111111111111111111111111111111111111
