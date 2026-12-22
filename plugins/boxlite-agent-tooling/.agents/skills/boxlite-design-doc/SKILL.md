@@ -37,7 +37,7 @@ Every design:
 | --- | --- |
 | Fields | Tool, date, query count, stop status |
 | Exact queries | Only for kept items and the stop run |
-| Projects | Projects, evidence, exclusions. Public or approved for all log readers. |
+| Projects | Evidence and exclusions. Assigned reviewers may read the log. |
 
 | SOTA | Rule |
 | --- | --- |
@@ -97,7 +97,7 @@ Outline:
 
 - Projects: cite each eligible project assessed from primary sources for methods or relevant lessons under each method used or proposed. Use “No applicable method” for unmatched projects and “None” for empty cells.
 - Put the table in a top-level Notion code block.
-- Write for humans with `boxlite-writing`. Use public evidence or approval covering every recipient. Omit logs, search methods, irrelevant evidence limits, agent instructions, workflow, PR or task bookkeeping, and tooling references.
+- Use `boxlite-writing`. Public artifacts and other delegates need public evidence or approval for the exact content and destination. Omit logs, search methods, irrelevant evidence limits, agent instructions, workflow, bookkeeping and tooling references.
 - Form: 1–3 pages before coding. Prefer GitHub issues, then Notion, then Linear. Tracking issues qualify.
 - Challenge assumptions. Keep the design aligned with final scope.
 

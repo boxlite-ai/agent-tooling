@@ -56,7 +56,6 @@ Initial Stop -> check final reply -> one correction if needed
 | PR size | `pr-size-exception: <request-id> Bypass limit` or `Split PR` | Split. |
 | PR review | `reviewed: <request-id> <what changed>` | Keep draft or uncreated. |
 | Design | `design-decision: <request-id> <choice> <reason>` | Keep edits blocked. A matching explicit decision can arrive later. |
-| [Private design disclosure](design-and-pr-gates.md#private-design-disclosure) | `design-disclosure: <request-id> Approve` or `Decline` | Block launch. Both the reply and its single use must precede expiry. |
 | Git retry | `commit-audit-decision: <request-id> <choice>` or `push-audit-decision:` with the same arguments | Reflect again. A fresh audit is required. |
 
 Submit the line in the checkout that opened the question. For example, `reviewed: 0123456789abcdef0123456789abcdef Check the retry` applies only to that request.

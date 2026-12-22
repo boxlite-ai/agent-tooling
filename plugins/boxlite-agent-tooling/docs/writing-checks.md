@@ -25,7 +25,7 @@ The hooks below check syntax and limits, not whether a form answers the reader's
 
 Only peer/higher headings end summaries; nested headings cannot reset them; denials reference `boxlite-writing` without consuming acknowledgment.
 
-- Privacy also checks rendered author-review bot comments; the only automatic disclosure exception is the [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation).
+- Privacy also checks rendered author-review bot comments. The [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation) is the only automatic public posting exception.
 - Credentials and permissions are unchanged; [workflow disclosure policy](../guidance/workflow.md#disclosure) covers facts, paraphrases, attachments, and unsupported publishing routes.
 - Table-delimiter parsing stays linear, preserving Unicode whitespace, colons, escaped pipes, and matching cell counts; `tests/lib/reply-summary.test.sh` covers correctness/performance.
 

@@ -50,6 +50,16 @@ class AuditTaskFixture(unittest.TestCase):
 class AuditTaskRegression(AuditTaskFixture):
     """These checks reach the original defect even with production fully reverted."""
 
+    def test_disclosure_scope_is_in_the_review_task(self):
+        self.capture["request"] = dict(verdict="PASS", findings=[], advisories=[])
+        for role in ("auditor", "advisor"):
+            with self.subTest(role=role):
+                rules, _ = self.task(role)
+                self.assertTrue(re.search(
+                    r"Public artifacts and other delegates need public evidence or "
+                    r"(?:disclosure )?approval for the exact content and destination", rules),
+                    "reviewers need the disclosure boundary without plugin file access")
+
     def test_actual_evidence_and_declared_fields(self):
         for referee in (False, True):
             for shrink in (False, True):

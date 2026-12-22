@@ -22,13 +22,13 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | --- | --- | --- |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record typed PR replies and revoke old authority. Unchanged audit work may finish as prior evidence. |
 | Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five ordered fields and source read](docs/timed-confirmations.md#research-before-asking). Deny unsupported calls, replace likely question lines in Claude, or request a corrected final reply. |
-| Typed design decision or disclosure | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. Disclosure also requires the issuing host. |
+| Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
 | `SubagentStart`, `SubagentStop` | `.agents/hooks/auditor-control.sh` | Track workers, escalation, completion, overrides, and Git attempt closure. |
 | Auditor/advisor start, tool, stop | `.agents/hooks/audit-deadline.sh` | Publish native dossier-worker ownership, enforce deadlines, and clean up owned tasks. |
 | Design auditor/advisor tools | `.agents/hooks/audit-privacy.sh` | Reject recognizable personal identifiers and key requests; see [privacy limits](docs/design-and-pr-gates.md#audit-rule-ownership). |
-| Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | Require [public design proof or disclosure approval](docs/design-and-pr-gates.md#private-design-disclosure) before reviewer launch. Own the broker, bounded collection and publication within 10,120 seconds. |
+| Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | [Launch the assigned reviewer](docs/design-and-pr-gates.md#result-ownership) automatically. Own the broker, bounded collection and publication within 10,120 seconds. |
 | Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Require current design authority, with exceptions for outside targets and [owned auditor reports](docs/design-and-pr-gates.md#auditor-report-writes). |
 | Commit/push `PreToolUse` | `.agents/hooks/preflight-commit-push.sh` | Delegate to installed Git gates; deny with an explicit next action. A leftover `.claude/.last-audit*.json` blocks agent commits and pushes; the denial names the `rm` command. |
 | GitHub/PR shell `PreToolUse` | `.agents/hooks/preflight-pr-review.sh` | Check writing, privacy, design, description, size, and human review acknowledgment. |
@@ -132,7 +132,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
 | Receipt | Match one commit by parent, tree, subject and API base. A session handoff also requires a current prompt and clear push history. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
-| Design disclosure | One reviewer, host session, destination profile, exact review inputs and frozen source. Expiry or mismatch blocks private launch. |
+| Review inputs | [Assigned design and Git reviewers](guidance/workflow.md#disclosure) receive task evidence automatically. Anonymous issue matching controls the research cache. |
 | Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants
