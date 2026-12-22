@@ -35,31 +35,26 @@ def read_sources(pairs):
     print(json.dumps(batch))
 
 
-LINK = re.compile(r"\[[^\[\]\r\n]+\]\((https://[^\s()]+)\)(?:。 *|\.? +)")
-
-
-def has_rationale(text):
-    start = re.match(r"(?:I recommend\b|We recommend\b|建议|推荐)", text, re.I)
-    if not start:
-        return False
-    parts = re.split(r"\bbecause\b|因为", text[start.end():], maxsplit=1, flags=re.I)
-    if len(parts) != 2:
-        return False
-    costs = re.split(r"\b(?:but|though|however)\b|但|代价是", parts[1], maxsplit=1, flags=re.I)
-    return len(costs) == 2 and all(re.search(r"\w", part) for part in [parts[0], *costs])
+LABELS = (
+    ("Recommendation", "Why", "Trade-off", "Source", "Question"),
+    ("建议", "理由", "取舍", "来源", "问题"),
+)
+LINK = re.compile(r"\[([^\[\]]+)\]\((https://[^\s()]+)\)")
 
 
 def supported(text, reads):
-    if not isinstance(text, str) or len(text.splitlines()) != 1:
+    if not isinstance(text, str) or text.splitlines() != [text] or re.search("[?？]", text[:-1]):
         return False
-    link = LINK.search(text)
-    if not link:
+    # The exact ask can itself contain a pipe, e.g. a shell pipeline.
+    fields = [part.partition(" — ") for part in text.split(" | ", 4)]
+    if tuple(label for label, _, _ in fields) not in LABELS:
         return False
-    recommendation = text[:link.start()].strip()
-    question = text[link.end():].strip()
-    return bool(has_rationale(recommendation)
-                and not re.search("[?？]", recommendation + question[:-1])
-                and question and proof(question, link[1]) in reads)
+    values = [value.strip() for _, _, value in fields]
+    if not all(re.search(r"\w", value) for value in values):
+        return False
+    source, question = values[-2:]
+    link = LINK.fullmatch(source)
+    return bool(link and link[1].strip() and proof(question, link[2]) in reads)
 
 
 def check(payload, reads):

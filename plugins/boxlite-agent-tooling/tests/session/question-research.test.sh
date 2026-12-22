@@ -35,8 +35,9 @@ git add .gitignore
 git -c user.email=test@example.invalid -c user.name=test commit -qm base
 url=https://example.org/manual
 ask='Which private ask should remain?'
-valid="I recommend batches because writes are frequent, but reads lag [Guide]($url). $ask"
-zh="建议批量更新，因为写入频繁，但读取会延迟 [指南]($url)。你接受延迟吗？"
+valid="Recommendation — Batch writes | Why — Writes are frequent | Trade-off — Reads may lag | Source — [Guide]($url) | Question — $ask"
+zh="建议 — 批量更新 | 理由 — 写入频繁 | 取舍 — 读取可能延迟 | 来源 — [指南]($url) | 问题 — 你接受延迟吗？"
+display="$(jq -er '.hooks.MessageDisplay[].hooks[].command' "$plugin/hooks/hooks.json")"
 reader="$scratch/reader/scripts/question-research.sh"
 
 event() {
@@ -83,10 +84,19 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   denied run_tool "$ask"
   denied run_tool "$valid"
   grep -q -- "--scope $host git-" "$scratch/err"
-  "$reader" "$ask" "$url" '你接受延迟吗？' "$url" > "$scratch/read"
+  grep -q '^## Research before asking$' "$scratch/err"
+  grep -q '^### Research$' "$scratch/err"
+  grep -q '^### Response$' "$scratch/err"
+  grep -q '^### Missing evidence$' "$scratch/err"
+  # Use the hook's own response templates to catch drift from the parser.
+  english="$(grep '^Recommendation — ' "$scratch/err")"
+  chinese="$(grep '^建议 — ' "$scratch/err")"
+  "$reader" "$ask" "$url" '你接受延迟吗？' "$url" 'Exact ask?' "$url" '具体问题？' "$url" \
+    'Allow a | b?' "$url" > "$scratch/read"
   grep -q 'example project' "$scratch/read"
   run_tool "$valid" "$zh" >"$scratch/out"
   [[ ! -s "$scratch/out" ]]
+  run_tool "${english/URL/$url}" "${chinese/URL/$url}" "${valid%"$ask"}Allow a | b?"
   original="$session"
   session="other-session"
   prompt
@@ -94,10 +104,24 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
   session="$original"
   denied run_tool "$valid" 'What about retries?'
   denied run_tool "$valid extra"
-  denied run_tool "I recommend batches [Guide]($url). $ask"
-  denied run_tool "I recommend batches because writes are frequent [Guide]($url). $ask"
+  denied run_tool "I recommend batches because writes are frequent, but reads lag [Guide]($url). $ask"
+  denied run_tool "${valid/Batch writes/ }"
+  denied run_tool "${valid/Writes are frequent/ }"
+  denied run_tool "${valid/Reads may lag/ }"
+  denied run_tool "${valid/Why — Writes are frequent | /}"
+  denied run_tool "${valid/Why — Writes are frequent | Trade-off — Reads may lag/Trade-off — Reads may lag | Why — Writes are frequent}"
+  denied run_tool "${valid/Trade-off/Why}"
+  denied run_tool "${zh/理由/Why}"
+  denied run_tool "${valid/Guide/ }"
+  denied run_tool "${valid/Source — /Source — extra }"
+  denied run_tool "${valid/Question — /}"
+  denied run_tool "${valid/ | Why/$'\n'Why}"
   denied run_tool "$ask $valid"
-  denied run_tool "$valid" "I recommend batching because it is fast, but costs memory [Guide]($url/other). $ask"
+  denied run_tool "$valid" "${valid/manual/manual2}"
+  if [[ "$host" == claude ]]; then
+    event MessageDisplay "$(jq -nc --arg line "$valid" '{delta:($line + "\n")}')" | bash -c "$display" >"$scratch/out"
+    [[ ! -s "$scratch/out" ]]
+  fi
   stop "$valid" false >"$scratch/out"
   [[ "$(cat "$scratch/out")" != *'Research before asking'* ]]
   stop "$ask" false | jq -e '.decision=="block" and (.reason | contains("Research before asking"))' >/dev/null
@@ -127,7 +151,18 @@ for bad in http://example.org/ https://user@example.org/ "$url?token=private" "$
 done
 echo 'PASS failed reads never publish a partial batch'
 
-display="$(jq -er '.hooks.MessageDisplay[].hooks[].command' "$plugin/hooks/hooks.json")"
+# Check the published line against both the field parser and Stop's writing limits.
+example="$(sed -n 's/^> \(Recommendation — .*\)$/\1/p' "$plugin/docs/timed-confirmations.md")"
+example_url="${example#*](}"
+"$reader" "${example##*Question — }" "${example_url%%)*}" >/dev/null
+run_tool "$example"
+stop "$example" false >"$scratch/out"
+if grep -qE 'Structure limits broken|Research before asking' "$scratch/out"; then
+  cat "$scratch/out" >&2
+  exit 1
+fi
+echo 'PASS documented question meets the field and writing requirements'
+
 session="session-AskUserQuestion"
 delta="$(event MessageDisplay '{"delta":"Starting.\n你要哪一个？\nDone.\n"}' | bash -c "$display")"
 jq -e '.hookSpecificOutput.displayContent=="Starting.\n[Question withheld pending research.]\nDone.\n"' <<<"$delta" >/dev/null
@@ -161,6 +196,6 @@ for suffix in '' " Review body SHA-256 $(printf '%064d' 0)."; do
     exit 1
   fi
 done
-[[ "$instruction" == *[Rr]esearch* && "$instruction" == *recommend* ]]
+[[ "$instruction" == *'Research first.'*'Recommendation | Why | Trade-off | Source | Question'* ]]
 [[ "$instruction" == *"reviewed: $(jq -r .id <<<"$request")"* ]]
 echo 'PASS research guidance fits the typed PR acknowledgment budget'

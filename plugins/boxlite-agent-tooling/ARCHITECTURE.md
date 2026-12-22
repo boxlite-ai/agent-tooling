@@ -21,7 +21,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Event | Script | Contract |
 | --- | --- | --- |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record typed PR replies and revoke old authority. Unchanged audit work may finish as prior evidence. |
-| Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check each [recommendation and source read](docs/timed-confirmations.md#research-before-asking). Deny unsupported calls, replace likely question lines in Claude, or request a corrected final reply. |
+| Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five ordered fields and source read](docs/timed-confirmations.md#research-before-asking). Deny unsupported calls, replace likely question lines in Claude, or request a corrected final reply. |
 | Typed design decision or disclosure | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. Disclosure also requires the issuing host. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
