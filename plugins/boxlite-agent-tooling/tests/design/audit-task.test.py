@@ -142,6 +142,7 @@ class AuditTaskRegression(AuditTaskFixture):
                 ''', "test", str(PLUGIN), template], capture_output=True, text=True, check=True).stdout
                 self.assertIn("## Investigate", text)
                 self.assertIn("commit-push-criteria.md", text)
+                self.assertRegex(text, r"Reject .*investigation write-ups.*review evidence.*before/after screenshots")
 
 
 class AuditTaskContract(AuditTaskFixture):

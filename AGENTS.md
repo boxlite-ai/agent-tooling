@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=490553f3e51f-dirty sha256=2b1826c79fd7 -->
+<!-- agent-tooling:guidance:begin rev=b2a40f1d1faf-dirty sha256=765599732096 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -96,7 +96,7 @@ Apply the `boxlite-design-doc` skill before implementation.
 - Every PR, including drafts, must add or update meaningful project docs; prefer existing docs.
 - Explain changed behavior, usage, contracts, or maintenance, including refactor rationale.
 - Link the changed section and check it against the final diff.
-- Design links, PR summaries, file lists, formatting, and token edits alone do not count.
+- Investigation notes and review evidence never count as project docs. Design links, PR summaries, file lists, formatting, and token edits alone do not count.
 
 ### Implement
 
@@ -163,6 +163,7 @@ For each test added with a fix, run these steps manually, in order:
 ### Cross-cutting (apply at every phase)
 
 - Never create temporary files in the repository, even in ignored directories. Use a private temporary directory outside the repository for one-off scripts, tests, logs, and drafts.
+- Never create, stage, or commit investigation Markdown, before/after screenshots, recordings, or other review evidence in the repository, even under `docs/`. Summarize findings in the PR body within disclosure limits.
 - Verify external findings against the working tree with `git grep` and `git diff` before acting; reviews, lint, and PR comments may reference stale code.
 - Fix every evidenced site of the same defect in one pass; do not speculate.
 - Different nearby defects are adjacent work; one site does not resolve a systemic bug.

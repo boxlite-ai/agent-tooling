@@ -55,6 +55,9 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 ### Commit/push attempts
 
+Both [Git review routes](.agents/hooks/audit/architecture.md#commitpush-attempts) apply the [shared criteria](.agents/prompts/audit/commit-push-criteria.md#investigate) to the staged or outgoing changes.
+Reviewers reject one-off investigations and comparison files. A screenshot used by a regression test can stay, while a PR comparison belongs outside the checkout.
+
 PreToolUse reads `tool_input.command` or `tool_input.cmd` and checks the first matching Git operation in the current worktree.
 The [shell scanner](.agents/lib/shell-scan.sh) inspects prefixes, chains, substitutions and shell heredocs without executing them.
 It records unquoted redirection positions and keeps process substitutions inside their words.

@@ -33,7 +33,7 @@ keep enough context in the description to understand the example.
 | Bug fix | Reproducer or focused test showing failure before and success after |
 | Feature/API | Small working invocation with expected output |
 | Refactor | Same input/output, plus the changed internal path or preserved invariant |
-| UI | Before/after screenshots and interaction steps |
+| UI | Interaction steps and a description of the visible change |
 | Configuration/CI | Concrete configuration or event → resulting behavior |
 | Documentation | Before/after wording or corrected usage |
 
@@ -61,9 +61,9 @@ For fixes, report the workflow's full-revert failure and restored-fix
 result; disclose missing proof. Never present expected output as observed or reuse
 stale verification.
 
-Use repository-relative paths or verified repository URLs in the PR body;
-keep machine-local evidence in the private handoff. Omit work logs and exhaustive
-test counts.
+- Use repository-relative paths or verified repository URLs for project files.
+- Summarize findings in the PR body. Omit work logs and exhaustive test counts.
+- Keep investigation notes, review screenshots, recordings and raw reports outside the repository. Share machine-local evidence only in the private handoff.
 
 ## 4. Verify before delivery
 
