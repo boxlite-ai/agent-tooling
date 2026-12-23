@@ -239,7 +239,7 @@ Git, curl, Bash, proof subprocesses, and sanitized rendering share the restored 
 | `boxlite-design-doc` | Design search requirements, bug history, research log, outline and pre-code gate. |
 | `boxlite-clean-code`, `google-code-review` | Coding/refactoring principles and repository-subordinate attributed review guidance. |
 | `boxlite-shell-engineering` | Shell I/O, portability, state, verification; topic-indexed complete licensed references. |
-| `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, `ui-check.mjs` (pinned axe, screenshots, focus); licensed copies plus own-words notes. |
+| `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, licensed references and notes. Agents must check [UI copy](.agents/skills/boxlite-frontend-engineering/SKILL.md#ui-copy) manually during design and review. `ui-check.mjs` runs pinned axe, captures screenshots and checks focus. |
 | `boxlite-reading-highlights` | Exact selection, reversible browser marks; cache requires matching live text/fingerprints/settings, never automatic replay. |
 | `boxlite-distill` | Knowledge/minimal implementation scope, removal test, fidelity, execution, reader sufficiency, evidence results. |
 | `boxlite-visualize` | Source-grounded `diagram.md`/`evidence.json`; render/fit/trace validation in `validation.json`, then visual inspection. |

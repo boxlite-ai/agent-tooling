@@ -1,6 +1,6 @@
 ---
 name: boxlite-frontend-engineering
-description: Design, build, and check React, TypeScript, and Tailwind web UI with a required axe check.
+description: Design, build and review React, TypeScript and Tailwind UI with required copy and axe checks.
 ---
 
 # BoxLite Frontend Engineering
@@ -17,9 +17,18 @@ Apply `boxlite-clean-code` for general design and test quality.
 
 1. Name the subject, audience, and the screen's main job.
 2. Without a design system, write tokens first: 4–6 named colors, type roles, one spacing base, a layout sketch.
-3. List every state: empty, loading, error, success, and long or missing content.
+3. List every state and plan its [UI copy](#ui-copy). Include empty, loading, error, success, and long or missing content.
 4. Compare the plan with generic defaults in the [Anthropic guide](references/anthropic/frontend-design.md); change what any page would get.
 5. When the brief leaves the visual direction open and no system exists, ask the user.
+
+## UI copy
+
+Mandatory in every design and review.
+
+- Start with minimal text. Use clear controls and visual hierarchy so obvious actions need no explanation.
+- Never add text to fill space. Skip decorative labels, redundant subtitles and marketing filler.
+- Preserve required content, visible labels, accessible names, input constraints, consequences and error recovery steps.
+- Review each state in context. Remove wording if users can understand and complete the task just as easily without it. In read-only reviews, flag it instead.
 
 ## Interface rules
 
@@ -90,7 +99,8 @@ For every UI change, start the app.
 2. Fix violations and rerun until exit 0.
 3. Inspect every screenshot against the plan for overlap, clipping and broken states.
 4. Check alt text, labels, link text and heading order manually.
-5. Run tests, type checks and lint. Preserve behavior.
+5. Review [UI copy](#ui-copy) manually, even when axe passes.
+6. Run tests, type checks and lint. Preserve behavior.
 
 | Exit | Meaning |
 | --- | --- |
@@ -106,14 +116,4 @@ Report exit code, remaining violations, screenshots viewed and unavailable check
 
 ## References
 
-Copied sources, licenses, revisions, and hashes: [reference index](references/index.md).
-Load a reference only when the task needs its area.
-
-| Task area | Read |
-| --- | --- |
-| Visual direction | [Anthropic frontend-design](references/anthropic/frontend-design.md) |
-| Interaction and accessibility | [Vercel guidelines](references/vercel/web-interface-guidelines.md), [APG keyboard](references/apg/keyboard-interface-practice.html) |
-| React | [Rules of React](references/react/rules-index.md), [effects](references/react/you-might-not-need-an-effect.md), [performance](references/notes/react-performance.md) |
-| TypeScript and JavaScript | [Google TS guide](references/google/tsguide.md), [Airbnb JS guide](references/airbnb/javascript.md) (pre-hooks; JS only) |
-| Tests | [Testing Library](references/testing-library/guiding-principles.mdx), [Playwright](references/playwright/best-practices-js.md) |
-| Performance | [Core Web Vitals notes](references/notes/web-vitals.md) |
+Use the [reference index](references/index.md#use) to load only the sources for the task at hand.
