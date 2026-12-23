@@ -79,18 +79,18 @@ Recommend, never change unasked:
 
 ## Verify
 
-Run on every UI change with the app running.
+For every UI change, start the app.
 
-1. Run the check on each changed page:
+1. Check each changed page. Set `capture_dir` to a fresh private temporary directory outside the repository per run.
 
    ```sh
-   node <skill-dir>/scripts/ui-check.mjs http://localhost:5173/settings
+   node <skill-dir>/scripts/ui-check.mjs --out "$capture_dir" http://localhost:5173/settings
    ```
 
-2. Fix every violation and rerun until it exits 0.
-3. Open each screenshot in `.ui-check/`; check it with the plan for overlap, clipping, and broken states.
-4. Review what axe can't judge: alt text, labels, link text, heading order.
-5. Run the repo's tests, type check, and lint; fixes mustn't break behavior.
+2. Fix violations and rerun until exit 0.
+3. Inspect every screenshot against the plan for overlap, clipping and broken states.
+4. Check alt text, labels, link text and heading order manually.
+5. Run tests, type checks and lint. Preserve behavior.
 
 | Exit | Meaning |
 | --- | --- |
@@ -98,11 +98,11 @@ Run on every UI change with the app running.
 | 1 | Violations on stdout and in `report.json`; fix and rerun |
 | 2 | Setup failed; stderr names the fix; never skip the check |
 
-The first run installs pinned Playwright and axe into a user cache and needs npm access.
+First run needs npm to cache pinned Playwright and axe.
 It uses Chrome, Edge, or `npx playwright@1.66.0 install chromium`; agent sandboxes may block launch.
 Rings over 16 px outside a control count as missing; it says when it stops at 50 tab stops.
 
-Report the exit code, remaining violations, screenshots viewed, and checks that couldn't run.
+Report exit code, remaining violations, screenshots viewed and unavailable checks.
 
 ## References
 
