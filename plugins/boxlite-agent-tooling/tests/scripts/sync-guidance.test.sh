@@ -101,6 +101,8 @@ require_semantic_rule "guidance pins source-first understanding" \
   'README/CONTRIBUTING.*actual source before editing'
 require_semantic_rule "guidance pins focused scope" \
   'Stay inside the ask: do and discuss only what the request needs'
+require_semantic_rule "agents keep temporary files out of ignored and visible repository paths" \
+  'Never create temporary files in the repository.*ignored.*private.*outside the repository'
 require_semantic_rule "assigned audits run without disclosure prompts" \
   'design, commit and push reviews.*without.*disclosure.*prompt'
 require_semantic_rule "other recipients still need disclosure authority" \

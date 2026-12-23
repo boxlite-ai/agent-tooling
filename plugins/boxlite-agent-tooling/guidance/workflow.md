@@ -106,11 +106,11 @@ For each test added with a fix, run these steps manually, in order:
 - Asserting on a value built entirely by the test proves nothing, for example a substring the test itself inserted.
 - Add or update tests when behavior changes around branching, parsing, retries, security checks, or boundaries.
 - Focus tests on the reason for the change, and test project code, not just stdlib or frameworks.
-- Put temporary tests without project-symbol references in a temporary directory, outside production tests.
 - Fix the code; never weaken a test to force a pass.
 
 ### Cross-cutting (apply at every phase)
 
+- Never create temporary files in the repository, even in ignored directories. Use a private temporary directory outside the repository for one-off scripts, tests, logs, and drafts.
 - Verify external findings against the working tree with `git grep` and `git diff` before acting; reviews, lint, and PR comments may reference stale code.
 - Fix every evidenced site of the same defect in one pass; do not speculate.
 - Different nearby defects are adjacent work; one site does not resolve a systemic bug.
