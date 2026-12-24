@@ -77,7 +77,7 @@ fi
 # other line must be free of repo-, path-, and toolchain-specific residue.
 # Shared skill identifiers and the upstream issue destination apply to every consumer.
 # shellcheck disable=SC2016 # Match literal Markdown backticks.
-leaks="$(tail -n +2 "$CANON" | sed -e 's/`boxlite-writing`//g' -e 's/`boxlite-clean-code`//g' -e 's/`boxlite-frontend-engineering`//g' -e 's/`boxlite-design-doc`//g' -e 's/`boxlite-pr-preparation`//g' -e 's|(https://github\.com/boxlite-ai/agent-tooling/issues)||g' | grep -inE 'boxlite|imagemanager|jailer' || true)"
+leaks="$(tail -n +2 "$CANON" | sed -e 's/`boxlite-writing`//g' -e 's/`boxlite-clean-code`//g' -e 's/`boxlite-frontend-engineering`//g' -e 's/`boxlite-design-doc`//g' -e 's/`boxlite-research`//g' -e 's/`boxlite-pr-preparation`//g' -e 's|(https://github\.com/boxlite-ai/agent-tooling/issues)||g' | grep -inE 'boxlite|imagemanager|jailer' || true)"
 [[ -z "$leaks" ]] && ok "no domain names leak past the notice line" \
                   || bad "domain names leak past the notice line: $leaks"
 leaks="$(tail -n +2 "$CANON" | grep -nE '\]\(\./|/codex:|src/|`make [a-z]' || true)"
@@ -101,10 +101,27 @@ require_semantic_rule "guidance pins source-first understanding" \
   'README/CONTRIBUTING.*actual source before editing'
 require_semantic_rule "guidance pins focused scope" \
   'Stay inside the ask: do and discuss only what the request needs'
+require_semantic_rule "agents keep temporary files out of ignored and visible repository paths" \
+  'Never create temporary files in the repository.*ignored.*private.*outside the repository'
+require_semantic_rule "investigations and review images stay out of commits, even under docs" \
+  'Never create, stage, or commit.*investigation Markdown.*before/after screenshots.*docs/'
+require_semantic_rule "assigned audits run without disclosure prompts" \
+  'design, commit and push reviews.*without.*disclosure.*prompt'
+require_semantic_rule "other recipients still need disclosure authority" \
+  'Public artifacts and other delegates.*public evidence or disclosure approval.*exact content and destination'
+require_semantic_rule "a typed gate choice can cover its revisions" \
+  'Edits invalidate approval, except revisions a typed gate choice covers as its message states'
 require_semantic_rule "every consumer must file tooling issues upstream" \
   '^MANDATORY: File all agent-tooling issues from any consumer in \[upstream GitHub Issues\]\(https://github\.com/boxlite-ai/agent-tooling/issues\)\.$'
 require_semantic_rule "guidance delegates coding decisions to the shared skill" \
   'Apply the .*boxlite-clean-code.* skill for design, implementation, refactoring, and maintainability review'
+# shellcheck disable=SC2016 # Match the generated Markdown literally.
+if [[ "$(grep -E 'boxlite-research|question-research\.sh|Recommendation —' "$CANON")" == \
+      '- Apply the `boxlite-research` skill before asking decision questions.' ]]; then
+  ok "decision research uses one skill reference"
+else
+  bad "keep the research command and response format out of consumer guidance"
+fi
 if [[ -r "$PLUGIN_ROOT/.agents/skills/boxlite-clean-code/SKILL.md" ]]; then
   ok "referenced coding skill ships with the workflow"
 else

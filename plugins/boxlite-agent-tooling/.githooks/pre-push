@@ -277,7 +277,7 @@ push_is_single_audited_commit() {  # remote-name
 
   # A receipt cannot dismiss findings from this session's current push review.
   if [[ -n "$watch_binding_session_scope" ]]; then
-    local context history current_epoch
+    local context history current_epoch current_branch
     current_epoch="$(verdict_audit_read_single_record \
       "$repo_root/.agents/state/verdict-prompt-epoch.$watch_binding_session_scope")" || return 1
     [[ "$current_epoch" == "$watch_binding_prompt_epoch" ]] || return 1
@@ -285,9 +285,8 @@ push_is_single_audited_commit() {  # remote-name
     source "$tooling_root/.agents/lib/audit-reflection.sh" || return 1
     # shellcheck source=../.agents/lib/audit-reflection-gate.sh
     source "$tooling_root/.agents/lib/audit-reflection-gate.sh" || return 1
-    context="$(jq -nc --arg root "$(cd "$repo_root" && pwd -P)" --arg session "$watch_binding_session_scope" \
-      --arg epoch "$current_epoch" --arg branch "$(git -C "$repo_root" branch --show-current)" \
-      '{repo_root:$root,session:$session,epoch:$epoch,branch:$branch,gate:"push"}')"
+    current_branch="$(git -C "$repo_root" branch --show-current)" || return 1
+    context="$(audit_reflection_git_context "$repo_root" "$watch_binding_session_scope" "$current_branch" push)" || return 1
     history="$(audit_reflection_gate "$context" inspect)" || return 1
     jq -e '(.pending | not) and (.unresolved | not)' <<<"$history" >/dev/null || return 1
   fi

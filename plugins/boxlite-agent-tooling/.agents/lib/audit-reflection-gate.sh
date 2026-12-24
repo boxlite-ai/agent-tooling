@@ -2,6 +2,14 @@
 # Gate adapter. Callers own existing dossier/epoch checks and host-facing output.
 # Requires verdict-audit-state.sh, audit-reflection.sh, jq, perl, and git.
 
+# Git history survives prompt changes. Detached checkouts share the HEAD key.
+audit_reflection_git_context() { # repo-root session branch commit|push
+  local root
+  root="$(cd "$1" && pwd -P)" || return 2
+  jq -nc --arg root "$root" --arg session "$2" --arg branch "${3:-HEAD}" --arg kind "$4" \
+    '{repo_root:$root,session:$session,branch:$branch,gate:$kind}'
+}
+
 audit_reflection_gate() { # context-json operation [attempt-id] [bounded JSON payload]
   local context="$1" operation="$2" id="${3:-}" payload="${4:-}"
   local root key scope_key input_key directory path request state history_path snapshot binding current_id

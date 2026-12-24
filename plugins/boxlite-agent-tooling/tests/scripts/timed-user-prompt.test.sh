@@ -15,7 +15,7 @@ CLOCK
 chmod +x "$scratch/bin/date"
 export PATH="$scratch/bin:$PATH"
 state="$scratch/state with spaces/request.json"
-spec='{"binding":{"head":"first"},"prefix":"reviewed:","fallback":"keep-draft"}'
+spec='{"binding":{"head":"first"},"prefix":"pr-review:","fallback":"keep-draft"}'
 run() { bash "$cli" "$@"; }
 # Hooks call the library directly; the CLI exposes only the agent operations.
 hook_run() {
@@ -30,29 +30,36 @@ request="$(run request "$state" "$spec")"
 id="$(jq -r .id <<<"$request")"
 expect "$request" '.status == "pending" and .deadline == 1300'
 for host in claude codex; do
+  tool=request_user_input_async
+  if [[ "$host" == claude ]]; then tool=AskUserQuestion; fi
   instruction="$(BOXLITE_HOOK_HOST="$host" BOXLITE_CLAUDE_LOCAL_TIMED_PROMPTS=1 \
     CLAUDE_AFK_TIMEOUT_MS=300000 bash -c '
       source "$1/.agents/lib/user-question.sh"
       user_question instruction "$1" "$2"
     ' fixture "$plugin" "$request")"
-  [[ "$instruction" == *"plain text"* && "$instruction" == *"reviewed:"* \
-     && "$instruction" == *"1300"* && "$instruction" != *AskUserQuestion* \
-     && "$instruction" != *request_user_input_async* ]] || {
-    printf 'FAIL: %s must use one timed text question\n' "$host" >&2
+  [[ "$instruction" == *"$tool"* && "$instruction" == *"Have you reviewed"* \
+     && "$instruction" == *"Keep draft"*"Reviewed, proceed"* && "$instruction" == *"1300"* \
+     && "$instruction" != *"reviewed:"* && "$instruction" != *"<what changed>"* ]] || {
+    printf 'FAIL: %s must present the timed review choices via %s\n' "$host" "$tool" >&2
     exit 1
   }
 done
 printf '1100\n' > "$CONFIRMATION_TEST_CLOCK"
 expect "$(run request "$state" "$spec")" ".id == \"$id\" and .deadline == 1300"
 reject respond "$state" "$id" 'yes'
+reject prompt-reply "$state" "$id" 'Reviewed, proceed'
 reject_hook prompt-reply "$state" "$id" 'Bypass limit'
 reject_hook prompt-reply "$state" "$id" 'Split PR'
-reject_hook prompt-reply "$state" "$id" "reviewed: $id "
-reject_hook prompt-reply "$state" "$id" "$(printf 'reviewed: %s text\nextra' "$id")"
+reject_hook prompt-reply "$state" "$id" 'yes'
+reject_hook prompt-reply "$state" "$id" 'Reviewed, proceed with changes'
+reject_hook prompt-reply "$state" "$id" $'Reviewed, proceed\nextra'
+reject_hook prompt-reply "$state" "$id" "reviewed: $id verified the size boundary"
+reject_hook prompt-reply "$state" "$id" "pr-review: $id Reviewed, proceed"
 printf '1181\n' > "$CONFIRMATION_TEST_CLOCK"
 expect "$(run status "$state" "$id")" '.status == "pending" and .deadline == 1300'
 printf '1299\n' > "$CONFIRMATION_TEST_CLOCK"
-expect "$(hook_run prompt-reply "$state" "$id" "reviewed: $id verified the size boundary")" '.status == "accepted"'
+expect "$(hook_run prompt-reply "$state" "$id" 'Reviewed, proceed')" \
+  '.status == "accepted" and .response == "Reviewed, proceed"'
 printf '1301\n' > "$CONFIRMATION_TEST_CLOCK"
 expect "$(run status "$state" "$id")" '.status == "accepted"'
 expect "$(run consume "$state" "$id")" '.status == "consumed"'
@@ -60,39 +67,40 @@ reject consume "$state" "$id"
 request="$(run request "$state" "$spec")"
 next_id="$(jq -r .id <<<"$request")"
 [[ "$next_id" != "$id" ]]
-reject_hook prompt-reply "$state" "$id" "reviewed: $id stale reply"
+reject_hook prompt-reply "$state" "$id" 'Reviewed, proceed'
 printf '1601\n' > "$CONFIRMATION_TEST_CLOCK"
-reject_hook prompt-reply "$state" "$next_id" "reviewed: $next_id at the deadline"
+reject_hook prompt-reply "$state" "$next_id" 'Reviewed, proceed'
 expect "$(run request "$state" "$spec")" '.status == "expired" and .deadline == 1601'
 expect "$(run fallback "$state" "$next_id")" '.fallback_delivered and .spec.fallback == "keep-draft"'
 expect "$(run request "$state" "$spec")" '.status == "expired" and .deadline == 1601'
 
-size_spec='{"binding":{"head":"second"},"prefix":"pr-size-exception:","fallback":"split"}'
-request="$(run request "$state" "$size_spec")"
+# Size choices belong to the agent, so no timed request exists for them.
+reject request "$state" '{"binding":{"head":"second"},"prefix":"pr-size-exception:","fallback":"split"}'
+other_spec='{"binding":{"head":"second"},"prefix":"pr-review:","fallback":"keep-draft"}'
+request="$(run request "$state" "$other_spec")"
 id="$(jq -r .id <<<"$request")"
-reject_hook prompt-reply "$state" "$next_id" "reviewed: $next_id superseded"
-reject_hook prompt-reply "$state" "$id" "pr-size-exception: $id urgent"
-reason="pr-size-exception: $id Bypass limit"
-expect "$(hook_run prompt-reply "$state" "$id" "$reason")" '.status == "accepted" and .spec.fallback == "split"'
+reject_hook prompt-reply "$state" "$next_id" 'Reviewed, proceed'
+reject_hook prompt-reply "$state" "$id" 'urgent'
+reason='Reviewed, proceed'
+expect "$(hook_run prompt-reply "$state" "$id" "$reason")" '.status == "accepted" and .spec.fallback == "keep-draft"'
 [[ "$(run status "$state" "$id" | jq -r .response)" == "$reason" ]]
 printf '1\n' > "$CONFIRMATION_TEST_CLOCK"
 reject status "$state" "$id"
 printf '2000\n' > "$CONFIRMATION_TEST_CLOCK"
 
 choice_state="$scratch/state with spaces/choice.json"
-request="$(run request "$choice_state" "$size_spec")"
+request="$(run request "$choice_state" "$other_spec")"
 choice_id="$(jq -r .id <<<"$request")"
-split="pr-size-exception: $choice_id Split PR"
-expect "$(hook_run prompt-reply "$choice_state" "$choice_id" "$split")" '.status == "declined"'
-expect "$(run request "$choice_state" "$size_spec")" ".id == \"$choice_id\" and .status == \"declined\""
+expect "$(hook_run prompt-reply "$choice_state" "$choice_id" 'Keep draft')" '.status == "declined"'
+expect "$(run request "$choice_state" "$other_spec")" ".id == \"$choice_id\" and .status == \"declined\""
 reject consume "$choice_state" "$choice_id"
-reject_hook prompt-reply "$choice_state" "$choice_id" "pr-size-exception: $choice_id Bypass limit"
+reject_hook prompt-reply "$choice_state" "$choice_id" 'Reviewed, proceed'
 expect "$(run fallback "$choice_state" "$choice_id")" '.fallback_delivered and .status == "declined"'
 request="$(run renew "$choice_state" "$choice_id" 'Ask me again.')"
 expect "$(cat "$choice_state.expired-$choice_id.json")" '.request.status == "declined"'
 choice_id="$(jq -r .id <<<"$request")"
-expect "$(hook_run prompt-reply "$choice_state" "$choice_id" "pr-size-exception: $choice_id Bypass limit")" '.status == "accepted"'
-reject_hook prompt-reply "$choice_state" "$choice_id" "pr-size-exception: $choice_id Bypass limit"
+expect "$(hook_run prompt-reply "$choice_state" "$choice_id" 'Reviewed, proceed')" '.status == "accepted"'
+reject_hook prompt-reply "$choice_state" "$choice_id" 'Reviewed, proceed'
 expect "$(run status "$choice_state" "$choice_id")" '.status == "accepted"'
 
 for type in symlink fifo directory malformed; do
@@ -123,18 +131,18 @@ expect "$(run renew "$scratch/state with spaces/concurrent" "$(jq -r .id "$scrat
   'Please renew the review request.')" '.status == "pending" and .deadline == 2700 and .accepted_at == null'
 
 state="$scratch/state with spaces/renewal.json"
-request="$(run request "$state" "$size_spec")"
+request="$(run request "$state" "$other_spec")"
 id="$(jq -r .id <<<"$request")"
-instruction='Please request the size exception again.'
+instruction='Please request the review again.'
 reject renew "$state" "$id" "$instruction"
 printf '2700\n' > "$CONFIRMATION_TEST_CLOCK"
 expired="$(run fallback "$state" "$id")"
-expect "$(run request "$state" "$size_spec")" ".id == \"$id\" and .status == \"expired\" and .deadline == 2700"
+expect "$(run request "$state" "$other_spec")" ".id == \"$id\" and .status == \"expired\" and .deadline == 2700"
 reject renew "$state" "$id" ''
 reject renew "$state" "$id" '   '
 reject renew "$state" "$id" $'request again\nextra'
 if ! renewed="$(run renew "$state" "$id" "$instruction")"; then
-  printf 'FAIL: explicit human renewal could not reopen an expired PR-size attempt\n' >&2
+  printf 'FAIL: explicit human renewal could not reopen an expired PR review\n' >&2
   exit 1
 fi
 next_id="$(jq -r .id <<<"$renewed")"
@@ -146,15 +154,15 @@ archive="$state.expired-$id.json"
 expect "$(cat "$archive")" ".request.id == \"$id\" and .request.status == \"expired\"
   and .user_request == \"$instruction\" and .successor_id == \"$next_id\" and .renewed_at == 2700"
 [[ "$(jq -c .request "$archive")" == "$expired" ]]
-reject_hook prompt-reply "$state" "$next_id" "pr-size-exception: $id Bypass limit"
+reject_hook prompt-reply "$state" "$id" 'Reviewed, proceed'
 reject renew "$state" "$id" "$instruction"
-expect "$(run request "$state" "$size_spec")" ".id == \"$next_id\" and .deadline == 3000"
-expect "$(hook_run prompt-reply "$state" "$next_id" "pr-size-exception: $next_id Bypass limit")" '.status == "accepted"'
+expect "$(run request "$state" "$other_spec")" ".id == \"$next_id\" and .deadline == 3000"
+expect "$(hook_run prompt-reply "$state" "$next_id" 'Reviewed, proceed')" '.status == "accepted"'
 reject renew "$state" "$next_id" "$instruction"
 
 for type in symlink fifo directory regular; do
   state="$scratch/state with spaces/renew-$type.json"
-  request="$(run request "$state" "$size_spec")"
+  request="$(run request "$state" "$other_spec")"
   id="$(jq -r .id <<<"$request")"
   jq '.created_at -= 301 | .deadline -= 301' "$state" > "$scratch/expired"
   mv "$scratch/expired" "$state"
@@ -171,7 +179,7 @@ for type in symlink fifo directory regular; do
 done
 
 state="$scratch/state with spaces/renew-concurrent.json"
-request="$(run request "$state" "$size_spec")"
+request="$(run request "$state" "$other_spec")"
 id="$(jq -r .id <<<"$request")"
 printf '3000\n' > "$CONFIRMATION_TEST_CLOCK"
 for index in 1 2 3 4; do
@@ -197,7 +205,7 @@ verdict_audit_write_atomic() {
 FAULT
 for phase in before after; do
   state="$scratch/state with spaces/fault-$phase.json"
-  request="$(run request "$state" "$size_spec")"
+  request="$(run request "$state" "$other_spec")"
   id="$(jq -r .id <<<"$request")"
   jq '.created_at -= 301 | .deadline -= 301' "$state" > "$scratch/expired"
   mv "$scratch/expired" "$state"
@@ -237,12 +245,22 @@ for deadline in 4180 4300; do
   grep -Fq "unsupported request at $state" "$scratch/err"
   reject consume "$state" "$id"
   reject fallback "$state" "$id"
-  reject_hook prompt-reply "$state" "$id" "reviewed: $id old request"
+  reject_hook prompt-reply "$state" "$id" 'Reviewed, proceed'
   cmp "$state" "$scratch/before"
   rm "$state"
 done
-reject respond "$state" "$id" 'reviewed: old relay'
+reject respond "$state" "$id" 'Reviewed, proceed'
 reject question "$state" "$id"
+
+# A saved free-text approval cannot authorize a choice or be silently replaced.
+request="$(run request "$state" "$spec")"
+id="$(jq -r .id <<<"$request")"
+jq '.spec.prefix = "reviewed:" | .status = "accepted" | .accepted_at = .created_at
+  | .response = "reviewed: \(.id) checked the diff"' <<<"$request" > "$state"
+cp "$state" "$scratch/before"
+reject consume "$state" "$id"
+reject request "$state" "$spec"
+cmp "$state" "$scratch/before"
 
 # Review acceptance is immutable, expires at the freshness boundary, and can be spent once.
 printf '4500\n' > "$CONFIRMATION_TEST_CLOCK"
@@ -250,9 +268,9 @@ for age in 600 601; do
   state="$scratch/state with spaces/review-$age"
   printf '4500\n' > "$CONFIRMATION_TEST_CLOCK"
   id="$(run request "$state" "$spec" | jq -r .id)"
-  expect "$(hook_run prompt-reply "$state" "$id" "reviewed: $id checked")" '.accepted_at == 4500'
+  expect "$(hook_run prompt-reply "$state" "$id" 'Reviewed, proceed')" '.accepted_at == 4500'
   printf '%s\n' "$((4500 + age))" > "$CONFIRMATION_TEST_CLOCK"
-  reject_hook prompt-reply "$state" "$id" "reviewed: $id checked"
+  reject_hook prompt-reply "$state" "$id" 'Reviewed, proceed'
   if [[ "$age" == 600 ]]; then
     expect "$(run consume "$state" "$id")" '.status == "consumed" and .accepted_at == 4500'
     reject consume "$state" "$id"
@@ -267,7 +285,7 @@ printf '6000\n' > "$CONFIRMATION_TEST_CLOCK"
 research_state="$scratch/state with spaces/research.json"
 research_spec='{"binding":{"head":"fifth"},"prefix":"design-decision:","fallback":"keep-blocked"}'
 reject request "$research_state" "$(jq -c '.fallback = "keep-draft"' <<<"$research_spec")"
-reject request "$research_state" "$(jq -c '.prefix = "reviewed:"' <<<"$research_spec")"
+reject request "$research_state" "$(jq -c '.prefix = "pr-review:"' <<<"$research_spec")"
 id="$(run request "$research_state" "$research_spec" | jq -r .id)"
 reject prompt-reply "$research_state" "$id" "design-decision: $id Overrule the gaps are acceptable"
 reject_hook prompt-reply "$research_state" "$id" 'Overrule'

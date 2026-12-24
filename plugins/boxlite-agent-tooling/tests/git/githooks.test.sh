@@ -1565,9 +1565,9 @@ setup_pushed() {  # -> "repo bare"
   printf '%s %s' "$repo" "$bare"
 }
 
-push_agent() {  # repo -> exit code
+push_agent() {  # repo [branch ref] -> exit code
   local repo="$1" branch_ref
-  branch_ref="$(current_branch_ref "$repo")"
+  branch_ref="${2:-$(current_branch_ref "$repo")}"
   ( cd "$repo" && env -i PATH="$PATH" HOME="$HOME" CLAUDECODE=1 BOXLITE_PR_WATCH=0 \
       git push -q origin "$branch_ref:$branch_ref" >/dev/null 2>"$repo/err.txt" )
   echo $?
@@ -1611,20 +1611,48 @@ check_eq "audited single commit → push skips the audit, receipt consumed" \
   "rc=0 before=1 skip=yes after=0"
 rm -rf "$R" "$B"
 
-# Pending findings require a push review even when the commit has a valid receipt.
+# Keep the outgoing ref fixed while the checkout changes how Git names the branch.
+for checkout in attached detached; do
+  read -r R B < <(setup_pushed)
+  commit_audited "$R"
+  branch_ref="$(current_branch_ref "$R")"
+  if [[ "$checkout" == detached ]]; then
+    git -C "$R" checkout -q --detach HEAD || exit 1
+  fi
+  codex_push_lifecycle "$R" "git push -q origin $branch_ref:$branch_ref" || exit 1
+  handoff="$R/.agents/state/last-audit-handoff.json"
+  scope="$(jq -er .lifecycle.session_scope "$handoff")" || exit 1
+  epoch_file="$R/.agents/state/verdict-prompt-epoch.$scope"
+  epoch="$(cat "$epoch_file")" || exit 1
+  write_broken_preflight "$R" exit
+
+  # A stale handoff must reach review. The same receipt is eligible when current.
+  printf '%s0\n' "$epoch" > "$epoch_file"
+  stale_rc="$(push_agent "$R" "$branch_ref")"
+  stale_receipt="$(receipt_count "$R")"
+  grep -q 'boom from delegated preflight' "$R/err.txt" && delegated=yes || delegated=no
+  printf '%s\n' "$epoch" > "$epoch_file"
+  push_rc="$(push_agent "$R" "$branch_ref")"
+  grep -q 'push audit skipped' "$R/err.txt" && skip_named=yes || skip_named=no
+  tip="$(git --git-dir="$B" rev-parse "$branch_ref")"
+  check_eq "$checkout HEAD: only a current session with clear history spends the receipt" \
+    "stale=$stale_rc/$stale_receipt audit=$delegated current=$push_rc/$(receipt_count "$R") skip=$skip_named tip=$tip" \
+    "stale=1/1 audit=yes current=0/0 skip=yes tip=$(git -C "$R" rev-parse HEAD)"
+  rm -rf "$R" "$B"
+done
+
+# Pending and unresolved reviews must reach the auditor through a valid lookup.
 read -r R B < <(setup_pushed)
 commit_audited "$R"
 history_scope="git-$(printf receipt-history | git -C "$R" hash-object --stdin)"
 history_epoch=1201-1202-1
 printf '%s\n' "$history_epoch" > "$R/.agents/state/verdict-prompt-epoch.$history_scope"
 history_context="$(jq -nc --arg root "$(cd "$R" && pwd -P)" --arg session "$history_scope" \
-  --arg epoch "$history_epoch" --arg branch "$(git -C "$R" branch --show-current)" \
+  --arg branch "$(git -C "$R" branch --show-current)" \
   '{repo_root:$root,session:$session,branch:$branch,gate:"push"}')"
 history_attempt="$(jq -nc --argjson deadline "$(( $(date +%s) + 900 ))" \
   '{binding:{head:"fixture"},snapshot:{diff:"reviewed bytes"},deadline:$deadline}' \
-  | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" "$history_context" prepare)"
-printf '"prior push auditor failed"' | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" \
-  "$history_context" error "$(jq -r .attempt_id <<<"$history_attempt")" >/dev/null
+  | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" "$history_context" prepare)" || exit 1
 jq -nc --arg branch "$(git -C "$R" branch --show-current)" --arg head "$(git -C "$R" rev-parse HEAD)" \
   --arg hash "$(printf push | hash_stdin)" --arg scope "$history_scope" --arg epoch "$history_epoch" \
   --argjson pid "$$" --arg token "$(verdict_audit_process_start_token "$$")" \
@@ -1632,9 +1660,18 @@ jq -nc --arg branch "$(git -C "$R" branch --show-current)" --arg head "$(git -C 
     owner:{pid:$pid,start_token:$token},lifecycle:{session_scope:$scope,prompt_epoch:$epoch}}' \
   > "$R/.agents/state/last-audit-handoff.json"
 write_broken_preflight "$R" exit
-push_rc="$(push_agent "$R")"
-check_eq "pending push history prevents receipt bypass" \
-  "rc=$push_rc receipt=$(receipt_count "$R")" "rc=1 receipt=1"
+for review in pending unresolved; do
+  if [[ "$review" == unresolved ]]; then
+    printf '"prior push auditor failed"' | bash "$REPO_ROOT/scripts/audit-reflection-gate.sh" \
+      "$history_context" error "$(jq -r .attempt_id <<<"$history_attempt")" >/dev/null || exit 1
+  fi
+  push_rc="$(push_agent "$R")"
+  grep -q 'boom from delegated preflight' "$R/err.txt" && delegated=yes || delegated=no
+  grep -q 'invalid cycle context' "$R/err.txt" && invalid=yes || invalid=no
+  check_eq "$review push history prevents receipt bypass" \
+    "rc=$push_rc receipt=$(receipt_count "$R") delegated=$delegated invalid=$invalid" \
+    "rc=1 receipt=1 delegated=yes invalid=no"
+done
 rm -rf "$R" "$B"
 
 # One-shot: the receipt authorized exactly one push and is gone afterwards.

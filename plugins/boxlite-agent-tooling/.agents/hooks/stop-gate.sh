@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stop hook: confirmations and final-response checks run in sequence, so they
 # never race as separate Stop hooks would:
-#   1. On the initial Stop, a nonempty last reply over 80 words must start with a
+#   1. On the initial Stop, check questions for a researched recommendation.
+#      A nonempty last reply over 80 words must start with a
 #      short TL;DR; shorter replies read whole, and explicit empty replies stay empty.
 #      Every nonempty reply must also keep boxlite-writing's structure limits. One
 #      block lists every correction; the retry is never checked again.
@@ -68,6 +69,14 @@ if [[ "$reply_is_supplied" != true && -n "$transcript_path" ]]; then
 fi
 if [[ "$stop_hook_active" != true && -n "$last_assistant_message" ]]; then
   corrections=() structure_hint=''
+  # Stop can request a correction, but it cannot retract already streamed text.
+  if [[ "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ]]; then
+    research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
+      jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
+    if ! research_reason="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
+      corrections+=("${research_reason:-Question research check unavailable.}")
+    fi
+  fi
   if ! reply_summary_is_short "$last_assistant_message" \
      && ! summary_error="$(concise_writing_check_summary "$last_assistant_message" first 39)"; then
     corrections+=("$summary_error")

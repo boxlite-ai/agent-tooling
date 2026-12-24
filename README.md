@@ -14,7 +14,7 @@ A repository can tell an agent how to work. This toolkit also checks key actions
 | --- | --- |
 | Consistent engineering practices across repositories | Shared guidance installed into `AGENTS.md`, plus reusable skills |
 | Evidence behind an agent's conclusions | Independent auditors for completion claims and commit/push readiness |
-| Reviewable changes | Design-document checks, a user choice to bypass or split large PRs, and human review acknowledgments |
+| Reviewable changes | Design-document checks, a size check that has the agent keep or split large PRs, and human review acknowledgments |
 | Feedback after a push | A PR watcher for checks, reviews, comments, and merge conflicts |
 | Repository-specific verification | A small profile declaring the checks each project needs |
 
@@ -137,7 +137,8 @@ Ask your agent to work normally. Hooks check supported actions as they happen an
 
 | Task | Entry point |
 | --- | --- |
-| Research and write a design before coding | Use `boxlite-design-doc`. |
+| Compare approaches or recommend an option before asking | [boxlite-research](plugins/boxlite-agent-tooling/.agents/skills/boxlite-research/SKILL.md) |
+| Research and write a design before coding | [boxlite-design-doc](plugins/boxlite-agent-tooling/.agents/skills/boxlite-design-doc/SKILL.md) |
 | Implement, refactor, or review maintainability | [boxlite-clean-code](plugins/boxlite-agent-tooling/.agents/skills/boxlite-clean-code/SKILL.md) |
 | Review code with Google's engineering practices | [google-code-review](plugins/boxlite-agent-tooling/.agents/skills/google-code-review/SKILL.md) |
 | Write or shorten a reply, document, or PR description as structured output | [boxlite-writing](plugins/boxlite-agent-tooling/.agents/skills/boxlite-writing/SKILL.md) |
@@ -255,6 +256,17 @@ For example, repository tooling and the installed plugin can both be at 0.1.35 w
 | Resolve a blocked action | Follow the gate's diagnostic; [architecture](plugins/boxlite-agent-tooling/ARCHITECTURE.md#entry-points) maps each gate to its evidence and recovery path. |
 
 A hold constrains repository tooling; it does not silently roll back host plugins. A mismatched host-plugin version fails bootstrap. Disabled plugins stay disabled; installing files does not grant hook trust.
+
+### Recover from repeated Codex hook failures
+
+After an update, an open session can report `plugin contents changed; hook approval required` on every command.
+The session may still use [earlier approvals](https://github.com/openai/codex/issues/66711).
+
+1. Open a fresh Codex client and inspect `/hooks` or **Settings → Hooks**. Review any changed plugin before granting trust.
+2. Save your work and restart affected clients if their sessions still report failures. Keep intentionally disabled plugins disabled.
+3. Run `git status` in each affected session. Check that the enabled hooks complete on the command itself.
+
+If the review action is [missing](https://github.com/openai/codex/issues/67571) even in a fresh client, report the error and Codex version. Leave approval records intact.
 
 ### Upgrade across a breaking release
 

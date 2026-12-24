@@ -41,8 +41,8 @@ for host in claude codex; do
   rm -f "$state"
   printf '1000\n' > "$PR_RENEWAL_CLOCK"
   spec="$(jq -nc --arg root "$PWD" --arg head "$(git rev-parse HEAD)" \
-    '{prefix:"reviewed:",fallback:"keep-draft",
-      binding:{root:$root,branch:"fixture",head:$head,session:"operator"}}')"
+    '{prefix:"pr-review:",fallback:"keep-draft",
+      binding:{repo:$root,branch:"fixture",head:$head,session:"operator"}}')"
   original="$(run request "$state" "$spec")"
   old_id="$(jq -r .id <<<"$original")"
   reject renew "$state" "$old_id" "$instruction"
@@ -69,27 +69,40 @@ for host in claude codex; do
   reject consume "$state" "$id"
   expect "$(run request "$state" "$spec")" ".id == \"$id\" and .deadline == 1600" \
     "$host ordinary retry does not renew"
-  submit "reviewed: $old_id checked the old request"
-  submit "reviewed: $id checked the replacement" wrong-session
+  submit "Reviewed, proceed [${old_id:0:12}]"
+  submit "Reviewed, proceed [${id:0:12}]" wrong-session
   expect "$(cat "$state")" '.status == "pending" and .response == ""' "$host stale and foreign replies grant nothing"
   printf '1599\n' > "$PR_RENEWAL_CLOCK"
-  submit "reviewed: $id checked the replacement"
-  expect "$(cat "$state")" '.status == "accepted" and .accepted_at == 1599' "$host fresh timely reply accepted"
+  submit "Reviewed, proceed [${id:0:12}]"
+  expect "$(cat "$state")" '.status == "accepted" and .accepted_at == 1599 and .response == "Reviewed, proceed"' \
+    "$host fresh timely reply accepted"
   reject renew "$state" "$id" "$instruction"
   expect "$(run consume "$state" "$id")" '.status == "consumed"' "$host replacement consumed once"
   reject consume "$state" "$id"
   reject renew "$state" "$id" "$instruction"
 
   printf '2000\n' > "$PR_RENEWAL_CLOCK"
-  id="$(run request "$state" "$spec" | jq -r .id)"
+  old_id="$(run request "$state" "$spec" | jq -r .id)"
+  submit "Keep draft [${old_id:0:12}]"
+  submit "Reviewed, proceed [${old_id:0:12}]"
+  declined="$(run request "$state" "$spec")"
+  expect "$declined" '.status == "declined" and .response == "Keep draft" and .accepted_at == null' \
+    "$host a later approval and ordinary retry preserve the decline"
+  reject consume "$state" "$old_id"
+  reject renew "$state" "$old_id" ''
+  id="$(run renew "$state" "$old_id" "$instruction" | jq -r .id)"
+  check_eq "$host decline archived" "$(jq -c .request "$state.expired-$old_id.json")" "$declined"
+  submit "Reviewed, proceed [${old_id:0:12}]"
+  expect "$(cat "$state")" ".id != \"$old_id\" and .status == \"pending\" and .deadline == 2300
+    and .accepted_at == null and .response == \"\"" "$host renewed decline requires a fresh answer"
   printf '2300\n' > "$PR_RENEWAL_CLOCK"
   id="$(run renew "$state" "$id" "$instruction" | jq -r .id)"
   printf '2600\n' > "$PR_RENEWAL_CLOCK"
-  submit "reviewed: $id at the deadline"
+  submit "Reviewed, proceed [${id:0:12}]"
   expect "$(run status "$state" "$id")" '.status == "expired" and .response == ""' "$host deadline grants nothing"
   id="$(run renew "$state" "$id" "$instruction" | jq -r .id)"
   git -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm changed
-  submit "reviewed: $id checked a superseded head"
+  submit "Reviewed, proceed [${id:0:12}]"
   expect "$(cat "$state")" '.status == "pending"' "$host changed HEAD denies a renewed reply"
 done
 

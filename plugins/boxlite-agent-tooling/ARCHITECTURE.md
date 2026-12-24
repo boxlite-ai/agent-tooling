@@ -20,15 +20,17 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 | Event | Script | Contract |
 | --- | --- | --- |
-| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record typed PR replies and revoke old authority. Unchanged audit work may finish as prior evidence. |
-| Typed design decision or disclosure | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. Disclosure also requires the issuing host. |
+| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. |
+| Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five fields and source read](docs/timed-confirmations.md#research-before-asking). Verify three choices with pros, cons and one recommendation before tool use or at Stop for prose. Claude filters individual question lines. |
+| Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. |
+| Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
 | `SubagentStart`, `SubagentStop` | `.agents/hooks/auditor-control.sh` | Track workers, escalation, completion, overrides, and Git attempt closure. |
 | Auditor/advisor start, tool, stop | `.agents/hooks/audit-deadline.sh` | Publish native dossier-worker ownership, enforce deadlines, and clean up owned tasks. |
 | Design auditor/advisor tools | `.agents/hooks/audit-privacy.sh` | Reject recognizable personal identifiers and key requests; see [privacy limits](docs/design-and-pr-gates.md#audit-rule-ownership). |
-| Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | Require [public design proof or disclosure approval](docs/design-and-pr-gates.md#private-design-disclosure) before reviewer launch. Own the broker, bounded collection and publication within 10,120 seconds. |
-| Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Require current design authority, with exceptions for outside targets and [owned auditor reports](docs/design-and-pr-gates.md#auditor-report-writes). |
+| Exact design-run Bash action | `.agents/hooks/preflight-design-worker.sh` | [Launch the assigned reviewer](docs/design-and-pr-gates.md#result-ownership) automatically. Own the broker, bounded collection and publication within 10,120 seconds. |
+| Editor, notebook, patch `PreToolUse` | `.agents/hooks/preflight-design-doc.sh` | Check [each managed target worktree](docs/design-and-pr-gates.md#editor-scope). Skip unmanaged repositories, outside paths and exact assigned auditor reports. |
 | Commit/push `PreToolUse` | `.agents/hooks/preflight-commit-push.sh` | Delegate to installed Git gates; deny with an explicit next action. A leftover `.claude/.last-audit*.json` blocks agent commits and pushes; the denial names the `rm` command. |
 | GitHub/PR shell `PreToolUse` | `.agents/hooks/preflight-pr-review.sh` | Check writing, privacy, design, description, size, and human review acknowledgment. |
 | PR body file | `scripts/gh-pr.sh` | Run the same PR checks and publish the checked snapshot over stdin. |
@@ -36,7 +38,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Remote-write `PostToolUse` | `.agents/hooks/post-remote-write-watch.sh` | Attach successful writes to PR monitoring; after a push, ask for a draft PR on a feature branch without one. |
 | Push `PostToolUse` | `.agents/hooks/post-push-ledger-file.sh` | File unfiled ledger entries for the pushed branch as issues; never block. |
 | Test `PostToolUse`; Claude failure event | `.agents/hooks/record-test-run.sh` | Record supported completed `make test...` results in ignored test-run receipts. |
-| `Stop` | `.agents/hooks/stop-gate.sh` | Check writing, continue timed requests, remind once per work state about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
+| `Stop` | `.agents/hooks/stop-gate.sh` | Check questions and writing, continue timed requests, remind once about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
 | Claude `StopFailure` | `.agents/hooks/record-api-failure.sh` | Record failure kind for `scripts/resume-on-network-error.sh`. |
 | Claude async `StopFailure` | `.agents/hooks/resume-after-api-failure.sh` | Resume eligible interactive failures at most three times per session in ten minutes. |
 
@@ -51,7 +53,22 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Inspect PR watch delivery | [Watcher lifecycle](.agents/watch/consumer-lifecycle.md#producer-and-delivery-contracts) |
 | Maintain installation or check API changes | [Installation runtime](scripts/README.md#installation-runtime) and [API compatibility](scripts/api-compatibility.md#api-compatibility) |
 
+### Remote write checkout
+
+The PR watcher resolves the branch, origin and event log from the directory where the shell tool ran.
+For example, opening a PR from checkout B uses B’s journal even when the hook starts in checkout A.
+
+The [directory parser](.agents/lib/hook-host.sh) uses the first non-null field in `tool_input.workdir`, `tool_input.cwd` and `cwd`.
+If all three are absent or null, the hook uses its working directory.
+An invalid field, inaccessible directory or path outside a Git worktree stops attachment.
+
+The tool directory, Git root and journal directory must each fit on one line.
+The hook skips multiline paths because shell command substitution can strip a trailing newline and select a different checkout.
+
 ### Commit/push attempts
+
+Both [Git review routes](.agents/hooks/audit/architecture.md#commitpush-attempts) apply the [shared criteria](.agents/prompts/audit/commit-push-criteria.md#investigate) to the staged or outgoing changes.
+Reviewers reject one-off investigations and comparison files. A screenshot used by a regression test can stay, while a PR comparison belongs outside the checkout.
 
 PreToolUse reads `tool_input.command` or `tool_input.cmd` and checks the first matching Git operation in the current worktree.
 The [shell scanner](.agents/lib/shell-scan.sh) inspects prefixes, chains, substitutions and shell heredocs without executing them.
@@ -129,10 +146,10 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | --- | --- |
 | Turn dossier | Branch, HEAD, tree, generation, session, epoch; stale/mismatched evidence discards into fresh detection. |
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
-| Receipt | Parent, tree, subject; never diff hash alone. |
+| Receipt | Match one commit by parent, tree, subject and API base. A session handoff also requires a current prompt and clear push history. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
-| Design disclosure | One reviewer, host session, destination profile, exact review inputs and frozen source. Expiry or mismatch blocks private launch. |
-| Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
+| Review inputs | [Assigned design and Git reviewers](guidance/workflow.md#disclosure) receive task evidence automatically. Anonymous issue matching controls the research cache. |
+| Timed PR review | Bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants
 
@@ -140,7 +157,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | --- | --- |
 | Verdict | Gates never author verdicts; consumed PASS/advisories stay out of model input; advisories reach humans only. |
 | Turn | Never judge a message twice; stale/parked evidence cannot approve later claims; incomplete refresh cannot erase failure. |
-| Design | Editor/patch edits require live PASS plus advice or human overrule; only authenticated reply routes record choices. |
+| Design | Linked worktrees share an installation. Each managed target needs its own live PASS plus advice or a human overrule. Only authenticated reply routes record choices. |
 | Git | Humans remain exempt; receipts bind parent/tree; session/plugin version disagreement requires reload. |
 | Retry | Timeouts permit reflected review, never approval; preserve failed cycles and candidate-bound execution proof. |
 | Override | `.agents/lib/auditor-override-state.sh` records `OVERRIDDEN BY USER`, never PASS, prompt-scoped and ≤1 hour. |
@@ -157,7 +174,7 @@ Generation and recording share [design result limits](docs/design-and-pr-gates.m
 - **prompt epoch**: counter revoking old authority on real user input.
 - **rung**: logged Stop decision stage.
 - **triage**: model/regex decision whether claims need proof.
-- **marker**: typed, bound, consumable local PR acknowledgment.
+- **marker**: a host or session signal. A local PR approval lives in the review request.
 
 ### Authorization terms
 
@@ -216,6 +233,7 @@ Claude/Copilot use `skills` and `agents` aliases. Host parity checks Codex's can
 | `.agents/lib/shell-scan.sh` | `.agents/hooks/preflight-commit-push.sh`, `.agents/hooks/preflight-pr-review.sh`, `.agents/hooks/preflight-design-worker.sh` | Splits shell source into simple commands without running it. |
 | `.agents/lib/pr-watch-attachment.jq` | `.agents/hooks/post-remote-write-watch.sh`, `.agents/watch/pr-watch-attach.sh` | Pre-push attachment manifest schema. |
 | `.githooks/hook-lib.sh` | Git hooks | Delegated commit/push gate call and the sync-then-chain step. |
+| `.agents/lib/audit-reflection-gate.sh` | Pre-push, commit/push preflight and headless auditor | Git history uses the physical root, session, branch (`HEAD` when detached) and gate. The prompt epoch checks freshness separately. |
 | `.agents/lib/commit-push-evidence.sh` | Pre-push and headless commit/push auditor | Complete-source checks and identical sanitized push rendering; see [published-main merges](.githooks/README.md#published-main-merges). |
 
 `scripts/push-merge-evidence.py --publish` owns optional receiving-service proof, committed-tree evidence, shared sanitized rendering, and atomic endpoint replacement under one deadline and process lifetime.
@@ -229,10 +247,11 @@ Git, curl, Bash, proof subprocesses, and sanitized rendering share the restored 
 | Skill | Owns |
 | --- | --- |
 | `boxlite-writing`, `boxlite-pr-preparation` | Writing policy; inspect/illustrate/write/verify PR preparation, with core tables inline. |
-| `boxlite-design-doc` | Research, options, outline, pre-code gate; complex sources use distill without dropping evidence. |
+| `boxlite-research` | Source checks, evidence comparison and recommendations for designs and decision questions. |
+| `boxlite-design-doc` | Design search requirements, bug history, research log, outline and pre-code gate. |
 | `boxlite-clean-code`, `google-code-review` | Coding/refactoring principles and repository-subordinate attributed review guidance. |
 | `boxlite-shell-engineering` | Shell I/O, portability, state, verification; topic-indexed complete licensed references. |
-| `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, `ui-check.mjs` (pinned axe, screenshots, focus); licensed copies plus own-words notes. |
+| `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, licensed references and notes. Agents must check [UI copy](.agents/skills/boxlite-frontend-engineering/SKILL.md#ui-copy) manually during design and review. `ui-check.mjs` runs pinned axe, captures screenshots and checks focus. |
 | `boxlite-reading-highlights` | Exact selection, reversible browser marks; cache requires matching live text/fingerprints/settings, never automatic replay. |
 | `boxlite-distill` | Knowledge/minimal implementation scope, removal test, fidelity, execution, reader sufficiency, evidence results. |
 | `boxlite-visualize` | Source-grounded `diagram.md`/`evidence.json`; render/fit/trace validation in `validation.json`, then visual inspection. |
