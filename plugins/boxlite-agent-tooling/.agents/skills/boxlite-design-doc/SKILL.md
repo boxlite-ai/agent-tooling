@@ -63,7 +63,7 @@ Outline:
 
 - Projects: cite each eligible project assessed from primary sources for methods or relevant lessons under each method used or proposed. Use “No applicable method” for unmatched projects and “None” for empty cells.
 - Put the table in a top-level Notion code block.
-- Use `boxlite-writing`. Public artifacts and other delegates need public evidence or approval for the exact content and destination, or a typed gate choice covering them. Omit logs, search methods, irrelevant evidence limits, agent instructions, workflow, bookkeeping and tooling references.
+- Use `boxlite-writing`. Omit logs, search methods, irrelevant evidence limits, agent instructions, workflow, bookkeeping and tooling references.
 - Form: 1–3 pages before coding. Prefer GitHub issues, then Notion, then Linear. Tracking issues qualify.
 - Challenge assumptions. Keep the design aligned with final scope.
 

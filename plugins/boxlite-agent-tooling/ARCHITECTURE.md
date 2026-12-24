@@ -89,7 +89,7 @@ See [progress diagnostics](.agents/hooks/audit/state.md#progress-diagnostics) fo
 
 The design gate stores recovery reservations in its audit record under the existing clone-wide transaction.
 One fresh owned referee can recheck repeated high findings; its evidence changes an overlay without replacing the ordinary FAIL.
-One Shrink reservation captures the original design and findings before requesting a local draft, followed by approved publication and complete ordinary review.
+One Shrink reservation captures the original design and findings before requesting a local draft, followed by publication and complete ordinary review.
 
 See [design recovery ownership](.agents/hooks/audit/state.md#design-recovery-ownership) for bindings, interruption, and authority boundaries.
 
@@ -136,7 +136,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Commit/push dossier | Branch, HEAD, staged/pushed diff, command, and commit subject. OpenAPI evidence also binds the comparison base and candidate. Mismatches and age beyond five hours deny. |
 | Receipt | Match one commit by parent, tree, subject and API base. A session handoff also requires a current prompt and clear push history. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
-| Review inputs | [Assigned design and Git reviewers](guidance/workflow.md#disclosure) receive task evidence automatically. Anonymous issue matching controls the research cache. |
+| Review inputs | [Assigned design and Git reviewers](docs/design-and-pr-gates.md#audit-rule-ownership) receive task evidence automatically. Anonymous issue matching controls the research cache. |
 | Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants

@@ -24,7 +24,7 @@ about: Describe a problem, researched approach, and validation plan.
 | --- | --- | --- | --- | --- |
 | | | | | |
 
-<!-- Use one row per method. List every researched project under each cited method, including rejected methods. Include only names and evidence that are public or approved for publication here. -->
+<!-- Use one row per method. List every researched project under each cited method, including rejected methods. Include only public names and evidence. -->
 <!-- Use “No applicable method” for unmatched projects and “None” for empty Projects cells. -->
 <!-- Include reuse, simplification, no change, and other alternatives considered. Mark the chosen row Pick and name the deciding trade-off. -->
 <!-- List failures, constraints, and counterevidence below as Lessons. Cite each and explain its effect on the design. -->
