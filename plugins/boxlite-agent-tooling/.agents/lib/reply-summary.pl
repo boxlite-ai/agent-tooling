@@ -171,12 +171,18 @@ sub structure {
     next if $table;
     if ($line =~ /^(\s*(?:[-+*]|\d{1,9}[.)])(?:\s+|$))(.*)$/) {
       my ($prefix, $content) = ($1, $2);
+      # CommonMark: a new bullet character or ordered delimiter starts a new list.
+      my ($marker) = $prefix =~ /([-+*.)])\s*$/;
       (my $width = $prefix) =~ s/\t/    /g;
       $close_block->();
       # An item at or right of the current item's content nests under it; one left of
       # its level's parent content closes that level.
       $close_level->() while @levels > 1 && $indent < $levels[-1]{parent};
-      if (@levels && $indent >= $levels[-1]{content}) {
+      if (@levels && $indent < $levels[-1]{content} && $marker ne $levels[-1]{marker}) {
+        my $parent = $levels[-1]{parent};
+        $close_level->();
+        push @levels, { parent => $parent, items => 0, first => $content };
+      } elsif (@levels && $indent >= $levels[-1]{content}) {
         push @levels, { parent => $levels[-1]{content}, items => 0, first => $content };
         $flag->('depth', scalar @levels, $max_depth, $content)
           if @levels > $max_depth && !$too_deep++;
@@ -185,6 +191,7 @@ sub structure {
       }
       $levels[-1]{items}++;
       $levels[-1]{content} = length $width;
+      $levels[-1]{marker} = $marker;
       $item_indent = $levels[0]{content};
       # An item may open a fence on its marker line; the fence holds code, not prose.
       if ($content =~ /^(`{3,}|~{3,})/) {

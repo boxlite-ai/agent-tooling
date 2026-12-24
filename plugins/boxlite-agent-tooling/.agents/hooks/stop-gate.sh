@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Stop hook: confirmations and final-response checks run in sequence, so they
 # never race as separate Stop hooks would:
-#   1. Check prose structure and require a TL;DR above 80 words on initial Stop.
-#      A single JSON object skips both writing checks. Ledger reminders still
-#      apply to every nonempty reply. One block lists all corrections.
+#   1. On the initial Stop, check questions for a researched recommendation, check
+#      prose structure and require a short TL;DR above 80 words. A single JSON object
+#      skips these prose checks. Ledger reminders still apply to every nonempty reply.
+#      One block lists every correction; the retry is never checked again.
 #   2. A pending timed confirmation resumes the agent; expiry selects its fallback.
 #   3. Audited work left uncommitted or unpushed resumes the agent once per work
 #      state.
@@ -87,6 +88,14 @@ if [[ "$stop_hook_active" != true && -n "$last_assistant_message" ]]; then
   corrections=()
   if [[ "$classified" != object:* ]]; then
     structure_hint=''
+    # Stop can request a correction, but it cannot retract already streamed text.
+    if [[ "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ]]; then
+      research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
+        jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
+      if ! research_reason="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
+        corrections+=("${research_reason:-Question research check unavailable.}")
+      fi
+    fi
     if ! reply_summary_is_short "$last_assistant_message" \
        && ! summary_error="$(concise_writing_check_summary "$last_assistant_message" first 39)"; then
       corrections+=("$summary_error")

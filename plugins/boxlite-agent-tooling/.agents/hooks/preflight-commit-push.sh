@@ -18,9 +18,8 @@
 #   hook runs for every Bash call and exits 0 at once unless the command is a
 #   candidate for `git commit` / `git push`.
 #
-# * One-shot consumption: a PASS is unlinked on the allow path, so every later
-#   commit or push re-audits, even at the same HEAD. Re-staged content can never
-#   ride on an earlier audit; commit-then-push of one HEAD audits twice.
+# * The gate consumes a PASS once. Pre-push can separately claim a receipt
+#   from commit-msg for a single matching commit.
 #
 # Tests: bash tests/audit/preflight-commit-push.test.sh
 set -euo pipefail
@@ -570,9 +569,7 @@ reflection_context=""
 export AUDIT_REFEREE_ROUTE=1
 # History is keyed by its subject, not the prompt epoch, so prompts never orphan it (#756).
 if [[ -n "$hook_session_scope" && -n "$hook_prompt_epoch" ]]; then
-  reflection_context="$(jq -nc --arg root "$(cd "$repo_root" && pwd -P)" \
-    --arg session "$hook_session_scope" --arg branch "${branch:-HEAD}" --arg kind "$kind" \
-    '{repo_root:$root,session:$session,branch:$branch,gate:$kind}')"
+  reflection_context="$(audit_reflection_git_context "$repo_root" "$hook_session_scope" "$branch" "$kind")"
   task_input_json="$(jq -c --arg context "$reflection_context" \
     --arg cli "$tooling_root/scripts/audit-reflection-gate.sh" \
     '. + {history_context:$context,history_cli:$cli}' <<<"$task_input_json")"

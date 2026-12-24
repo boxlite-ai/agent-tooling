@@ -6,8 +6,16 @@ Sources with permissive licenses are copied whole with their notices; others are
 
 ## Use
 
-Load a source only for the task area that needs it; the skill's References table maps areas to files.
-Repository conventions and supported runtimes override upstream guidance.
+Load only the sources for the task. Repository conventions and supported runtimes override upstream guidance.
+
+| Task area | Read |
+| --- | --- |
+| Visual direction and UI copy | [Anthropic frontend-design](anthropic/frontend-design.md) |
+| Interaction and accessibility | [Vercel guidelines](vercel/web-interface-guidelines.md), [APG keyboard](apg/keyboard-interface-practice.html) |
+| React | [Rules of React](react/rules-index.md), [effects](react/you-might-not-need-an-effect.md), [performance](notes/react-performance.md) |
+| TypeScript and JavaScript | [Google TS guide](google/tsguide.md), [Airbnb JS guide](airbnb/javascript.md) (pre-hooks; JS only) |
+| Tests | [Testing Library](testing-library/guiding-principles.mdx), [Playwright](playwright/best-practices-js.md) |
+| Performance | [Core Web Vitals notes](notes/web-vitals.md) |
 
 Copied files keep their upstream bytes; some are renamed so hosts don't load them as skills or instructions.
 Relative links keep their upstream meaning; follow them from the pinned source links below.

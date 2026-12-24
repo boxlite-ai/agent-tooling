@@ -191,6 +191,15 @@ check_json_replies() {
       rm -rf "$R"
     done
 
+    S="json-question-$host"; R="$(new_repo "$S")"
+    text='{"question":"Keep it? Or split it?"}'
+    append_assistant "$R" "$text"
+    out="$(BOXLITE_HOOK_HOST="$host" gate_stop "$R" "$S" false "$text" NO "$host")"
+    check_eq "$host: a question inside an object skips the research correction" "$(decision_of "$out")" allow
+    out="$(BOXLITE_HOOK_HOST="$host" gate_stop "$R" "$S" false 'Keep it? Or split it?' NO "$host")"
+    check_contains "$host: the same question in prose still needs research" "$out" 'Research before asking'
+    rm -rf "$R"
+
     S="json-mixed-$host"; R="$(new_repo "$S")"
     for text in "[$short]" '"One. Two. Three. Four. End"' "$short $short" "$short and prose" \
         "$short," '{"note":"One. Two. Three. Four. End","n":NaN}' '{"note":"One. Two. Three. Four. End","n":01}' \

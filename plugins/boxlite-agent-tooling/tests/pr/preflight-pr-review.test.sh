@@ -76,24 +76,33 @@ run() {
   fi
 }
 
-record_ack() { # request path, reply text
+record_choice() { # request path, choice
   local id
   id="$(jq -er .id "$1")" || return 1
   bash -c '
     source "$1/.agents/lib/timed-user-prompt.sh"
-    timed_user_prompt prompt-reply "$2" "$3" "reviewed: $3 $4"
+    timed_user_prompt prompt-reply "$2" "$3" "$4"
   ' fixture "$REPO_ROOT" "$1" "$id" "$2" >/dev/null
 }
 
-write_ack() {
-  local message="$1" prime='gh pr ready 42'
+request_review() {
+  local prime='gh pr ready 42'
   rm -f "$REVIEW_STATE"
-  if [[ "${2:-}" == *create* ]]; then
+  if [[ "${1:-}" == *create* ]]; then
     prime="gh pr create --title 'fix: prepare review' --body '$DOC_LINK'"
   fi
   jq -nc --arg command "$prime" '{tool_input:{command:$command}}' | "$HOOK" >/dev/null
-  if [[ "$message" == reviewed:\ * ]]; then
-    record_ack "$REVIEW_STATE" "${message#reviewed: }"
+}
+
+write_ack() {
+  request_review "$@"
+  record_choice "$REVIEW_STATE" 'Reviewed, proceed' || bad 'could not approve the review request'
+}
+
+reject_choice() {
+  request_review
+  if record_choice "$REVIEW_STATE" "$1" 2>/dev/null || [[ "$(ack_status)" != pending ]]; then
+    bad "invalid choice must leave review pending" "$1"
   fi
 }
 
@@ -124,6 +133,18 @@ assert_reason_budget() {
 assert_reason_contains() {
   local desc="$1" reason="$2" needle="$3"
   if [[ "$reason" == *"$needle"* ]]; then ok "$desc"; else bad "$desc" "missing: $needle"; fi
+}
+
+assert_review_reason() {
+  local desc="$1" reason="$2" contract
+  assert_reason_budget "$desc stays bounded" "$reason"
+  for contract in 'Review required' 'Have you reviewed' 'Keep draft' 'Reviewed, proceed' \
+                  'Never infer' 'fabricate' 'hook records' 'same command'; do
+    assert_reason_contains "$desc keeps '$contract'" "$reason" "$contract"
+  done
+  if [[ "$reason" == *'reviewed:'* || "$reason" == *'<what changed>'* ]]; then
+    bad "$desc asks for a free-text review" "$reason"
+  fi
 }
 
 echo "## Matcher: should pass through (not a gated gh pr invocation)"
@@ -308,7 +329,7 @@ echo "## Gate logic: acknowledgment states"
 
 run_hard_deny() { # description command
   local desc="$1" cmd="$2" out decision ack_state
-  write_ack "reviewed: hard deny must preserve this acknowledgment"
+  write_ack
   out="$(printf '%s' "$cmd" | jq -Rs '{tool_input:{command:.}}' | "$HOOK")"
   decision="$(printf '%s' "$out" \
     | jq -r '.hookSpecificOutput.permissionDecision // "passthrough"' 2>/dev/null \
@@ -323,7 +344,7 @@ run_hard_deny() { # description command
 
 run_allow_consumes() { # description command
   local desc="$1" cmd="$2" out decision ack_state
-  write_ack "reviewed: one literal wrapped operation" "$cmd"
+  write_ack "$cmd"
   out="$(printf '%s' "$cmd" | jq -Rs '{tool_input:{command:.}}' | "$HOOK")"
   [[ -z "$out" ]] && decision=passthrough || decision=deny
   [[ "$(ack_status)" == consumed ]] && ack_state=gone || ack_state=kept
@@ -373,11 +394,11 @@ run_allow_consumes "absolute gh path spends exactly one acknowledgment" \
 run_allow_consumes "command-wrapped gh path spends exactly one acknowledgment" \
   'command ./tools/gh pr ready 42'
 
-write_ack "reviewed: refactor auth middleware"
+write_ack
 run "valid acknowledgment → allow"              "gh pr ready 42"                    "passthrough"
 run "acknowledgment consumed on allow"          "gh pr ready 42"                    "deny"
 
-write_ack "reviewed: exactly one protected operation"
+write_ack
 multi_pr_out="$(printf '%s' 'gh pr ready 41 && gh pr ready 42' \
   | jq -Rs '{tool_input:{command:.}}' | "$HOOK")"
 multi_pr_decision="$(printf '%s' "$multi_pr_out" \
@@ -413,7 +434,7 @@ before_consume() {
 set -T
 trap 'before_consume "$BASH_COMMAND"' DEBUG
 CONSUME
-write_ack 'reviewed: concurrent acknowledgment'
+write_ack
 mkdir "$TMP/consume-barrier"
 pids=()
 for index in 1 2; do
@@ -430,31 +451,31 @@ else
   bad 'one request authorizes exactly one concurrent command' 'concurrent retries must consume the request once'
 fi
 
-write_ack "reviewed: interactive edit is unchecked"
+write_ack
 run "edit without explicit flags stays denied" "gh pr edit 42"               "deny"
 
-write_ack "reviewed: metadata-only edit"
+write_ack
 run "explicit metadata-only edit → allow" "gh pr edit 42 --add-label ready" "passthrough"
 
-write_ack "yes"
+reject_choice "yes"
 run "malformed message → deny"          "gh pr ready 42"                    "deny"
 
-write_ack ""
+reject_choice ""
 run "empty message → deny"              "gh pr ready 42"                    "deny"
 
-write_ack "reviewed: stale"
+write_ack
 jq --arg h "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" '.spec.binding.head=$h' \
    "$REVIEW_STATE" > "$TMP/.agents/state/x.json" \
    && mv "$TMP/.agents/state/x.json" "$REVIEW_STATE"
 run "HEAD mismatch → deny"              "gh pr ready 42"                    "deny"
 
-write_ack "reviewed: branch test"
+write_ack
 jq --arg b "some-other-branch" '.spec.binding.branch=$b' \
    "$REVIEW_STATE" > "$TMP/.agents/state/x.json" \
    && mv "$TMP/.agents/state/x.json" "$REVIEW_STATE"
 run "branch mismatch → deny"            "gh pr ready 42"                    "deny"
 
-write_ack "reviewed: old"
+write_ack
 jq '.created_at -= 610 | .deadline -= 610 | .accepted_at -= 610' "$REVIEW_STATE" > "$TMP/stale-request"
 mv "$TMP/stale-request" "$REVIEW_STATE"
 run "stale accepted_at (>600 seconds) → deny"     "gh pr ready 42"                    "deny"
@@ -464,7 +485,7 @@ echo "## PR state paths are bounded stable regular files"
 
 # A valid acknowledgment reached through a symlink is still attacker-selected state. The hook
 # must reject it instead of following the link and consuming the pathname.
-write_ack "reviewed: symlink marker"
+write_ack
 mv "$REVIEW_STATE" "$TMP/outside-review-request.json"
 ln -s "$TMP/outside-review-request.json" "$REVIEW_STATE"
 run "symlink review request → deny" "gh pr ready 42" "deny"
@@ -489,11 +510,11 @@ fi
 rm -f "$REVIEW_STATE"
 
 # Swap in a different valid request immediately before the old ID is consumed.
-write_ack 'reviewed: original target'
+write_ack
 replacement_spec="$(jq -c '.spec | .binding.target.fixture="replacement"' "$REVIEW_STATE")"
 replacement="$TMP/replacement-request"
 bash "$REPO_ROOT/scripts/timed-user-prompt.sh" request "$replacement" "$replacement_spec" >/dev/null
-record_ack "$replacement" 'replacement remains valid'
+record_choice "$replacement" 'Reviewed, proceed'
 replacement_id="$(jq -r .id "$replacement")"
 replacement_out="$(jq -nc '{tool_input:{command:"gh pr ready 42"}}' |
   BASH_ENV="$consume_env" TEST_REPLACEMENT="$replacement" TEST_REQUEST="$REVIEW_STATE" "$HOOK")"
@@ -516,7 +537,7 @@ echo
 echo "## Title check: every supplied title spelling must be a Conventional-Commit subject <=72"
 TITLE_GRAPH=$'## Call graph\n\n```text\nBefore\n  old_path (Gate · src/gate.sh:10)\n\nAfter\n  new_path (Gate · src/gate.sh:20)\n```'"$DOC_LINK"
 run_title() {
-  write_ack "reviewed: title case" create
+  write_ack create
   run "$@"
 }
 run_title "bad --title (no type prefix) → deny"  "gh pr create --title \"add a cool thing\" --body '$TITLE_GRAPH'"  "deny"
@@ -539,13 +560,13 @@ run_title "title value named --draft is not a draft flag" \
   "gh pr create --title \"--draft\" --body '$TITLE_GRAPH'" "deny"
 run_title "base before title uses the same canonical target" \
   "gh pr create --base main --title \"feat(api): graph\" --body '$TITLE_GRAPH'" "passthrough"
-write_ack "reviewed: long title case" create
+write_ack create
 run "good --title + valid acknowledgment → allow"  "gh pr create --title \"feat(api): add a cool thing\" --body '$TITLE_GRAPH'"  "passthrough"
 run "acknowledgment consumed after allow → deny"   "gh pr create --title \"feat(api): add a cool thing\" --body '$TITLE_GRAPH'"  "deny"
-write_ack "reviewed: short title case" create
+write_ack create
 run "good short title + valid acknowledgment → allow" \
   "gh pr create -t \"feat(api): add a cool thing\" --body '$TITLE_GRAPH'" "passthrough"
-write_ack "reviewed: equals title case" create
+write_ack create
 run "good -t= title + valid acknowledgment → allow" \
   "gh pr create -t=\"feat(api): add a cool thing\" --body '$TITLE_GRAPH'" "passthrough"
 
@@ -554,11 +575,11 @@ run "good -t= title + valid acknowledgment → allow" \
 # marker so only segment-local title/body parsing can make them deny.
 GRAPH_DECOY=$'## Call graph\n\n```text\nBefore\n  old_path (Gate · src/gate.sh:10)\n\nAfter\n  new_path (Gate · src/gate.sh:20)\n```'
 printf '%s\n' "$GRAPH_DECOY" > "$TMP/decoy-body.md"
-write_ack "reviewed: reject unprotected decoys"
+write_ack
 run "earlier unprotected flags cannot validate a later malformed create" \
   "echo --title \"feat(api): decoy\" -F $TMP/decoy-body.md && gh pr create --title \"not conventional\" --body \"prose\"" \
   "deny"
-write_ack "reviewed: reject chained decoys"
+write_ack
 run "earlier protected flags cannot validate a later malformed create" \
   "gh pr edit 7 --title \"feat(api): decoy\" -F $TMP/decoy-body.md && gh pr create --title \"not conventional\" --body \"prose\"" \
   "deny"
@@ -599,7 +620,7 @@ printf 'Adds a thing. Tested locally.\n' > "$TMP/prose.md"
 # A fresh marker for every case ensures content checks, not stale review state,
 # decide whether the body is accepted.
 run_body() {
-  write_ack "reviewed: body cases" "$2"
+  write_ack "$2"
   run "$@"
 }
 
@@ -624,7 +645,7 @@ run_body "41 Chinese characters → allow" "gh pr create $FEAT --body '$OVER_CHA
 run_body "2000 four-byte characters plus summary → allow" "gh pr create $FEAT --body '$EMOJI_BODY'" "passthrough"
 run_body "body over 8,000 characters plus summary → allow" "gh pr create $FEAT --body '$HUGE_BODY'" "passthrough"
 run_body "long body edit → deny" "gh pr edit 42 $FEAT --body '$LONG_BODY'" "deny"
-write_ack "reviewed: shorten description" create
+write_ack create
 run "size rejection → deny" "gh pr create $FEAT --body '$LONG_BODY'" "deny"
 run "size rejection preserves acknowledgment for corrected body" "gh pr create $FEAT --body '$BULLET_BODY'" "passthrough"
 run "corrected body consumes acknowledgment" "gh pr create $FEAT --body '$BULLET_BODY'" "deny"
@@ -645,7 +666,7 @@ run_body "symlink --body-file → deny"          "gh pr create $FEAT --body-file
 rm -f "$TMP/body.md" "$TMP/outside-body.md"
 
 mkfifo "$TMP/body.md"
-write_ack "reviewed: FIFO body"
+write_ack
 fifo_body_out="$(printf '%s' "gh pr create $FEAT --body-file $TMP/body.md" \
   | jq -Rs '{tool_input:{command:.}}' \
   | perl -e '$SIG{ALRM}=sub{exit 124}; alarm 2; exec @ARGV' "$HOOK" 2>/dev/null)"
@@ -724,13 +745,13 @@ run_body "even inert inline environment is outside the canonical contract" \
   "FOO=bar gh pr create $FEAT --body '$GRAPH'"                                                             "deny"
 run_body "env assignments are outside the canonical contract" \
   "env FOO=bar gh pr create $FEAT --body '$GRAPH'"                                                         "deny"
-write_ack "reviewed: inherited repository target"
+write_ack
 GH_REPO=other-owner/other-repo run "inherited GH_REPO changes the reviewed destination" \
   "gh pr create $FEAT --body '$GRAPH'"                                                                      "deny"
-write_ack "reviewed: inherited hostname target"
+write_ack
 GH_HOST=enterprise.example run "inherited GH_HOST changes the reviewed destination" \
   "gh pr create $FEAT --body '$GRAPH'"                                                                      "deny"
-write_ack "reviewed: inherited git directory"
+write_ack
 GIT_DIR=$TMP/.git run "inherited GIT_DIR changes the reviewed checkout" \
   "gh pr create $FEAT --body '$GRAPH'"                                                                      "deny"
 run_body "unquoted dynamic metadata cannot inject options" \
@@ -751,7 +772,7 @@ run_body "metadata may consume a body-looking value" \
   "gh pr create $FEAT --body '$GRAPH' --label --body=prose"                                                "passthrough"
 run_body "metadata may consume a body-file-looking value" \
   "gh pr create $FEAT --body '$GRAPH' --label -Fmissing"                                                   "passthrough"
-write_ack "reviewed: dash-prefixed label value" create
+write_ack create
 run "dash-prefixed metadata value does not exempt the create" \
   "gh pr create $FEAT --body '$GRAPH' --label --draft"                                                     "passthrough"
 run "dash-prefixed metadata value still consumes the acknowledgment" \
@@ -766,16 +787,11 @@ run_body "edit --body-file snapshot is not runtime-bound → deny" \
 run_body "fix: concise description + issue → allow"   "gh pr create $FIX --body '$FIX_GRAPH'"                      "passthrough"
 
 echo
-echo "## Denial reasons are compact but preserve the typed-ack contract"
+echo "## Denial reasons preserve the review choices within 1200 bytes"
 rm -f "$REVIEW_STATE"
 long_tail="$(printf '%04096d' 0 | tr 0 x)"
 ack_reason="$(reason_for "gh pr ready $long_tail")"
-assert_reason_budget "missing-ack reason stays bounded even for a long command" "$ack_reason"
-for contract in "Ask once in plain text" "reviewed:" \
-                "prompt hook records" "same command" \
-                "Keeping draft" "inspecting the diff" "Never infer" "fabricate"; do
-  assert_reason_contains "ack reason keeps '$contract'" "$ack_reason" "$contract"
-done
+assert_review_reason "missing-ack reason for a long command" "$ack_reason"
 
 # A long but valid ref must not push the rendered reason over its cap: the generic
 # fallback would drop the only instructions capable of satisfying the gate.
@@ -789,14 +805,9 @@ git -C "$LONG_REPO" -c user.email=t@t -c user.name=t \
 mkdir -p "$LONG_STATE/.agents/state"
 (cd "$LONG_REPO" && bash "$REPO_ROOT/scripts/design-doc.sh" register "$DESIGN_FIXTURE_URL") >/dev/null
 long_reason="$(reason_for_repo "$LONG_REPO" "$LONG_STATE" 'gh pr ready 42')"
-assert_reason_budget "long-ref fallback stays bounded" "$long_reason"
-for contract in "Ask once in plain text" "reviewed:" \
-                "prompt hook records" "same command" \
-                "Never infer" "fabricate"; do
-  assert_reason_contains "long-ref fallback keeps '$contract'" "$long_reason" "$contract"
-done
+assert_review_reason "long-ref fallback" "$long_reason"
 long_request="$LONG_STATE/.agents/state/pr-review-request.json"
-record_ack "$long_request" 'long branch protocol'
+record_choice "$long_request" 'Reviewed, proceed'
 long_retry="$(printf '%s' 'gh pr ready 42' | jq -Rs '{tool_input:{command:.}}' \
   | (cd "$LONG_REPO" && CLAUDE_PROJECT_DIR="$LONG_STATE" "$HOOK"))"
 if [[ -z "$long_retry" && "$(ack_status "$long_request")" == consumed ]]; then
@@ -805,27 +816,21 @@ else
   bad 'long-ref fallback protocol reaches a successful retry'
 fi
 
-write_ack "reviewed: stale head"
+write_ack
 jq '.spec.binding.head="deadbeef"' "$REVIEW_STATE" \
   > "$TMP/.agents/state/pr-review-request.next.json"
 mv "$TMP/.agents/state/pr-review-request.next.json" "$REVIEW_STATE"
 stale_reason="$(reason_for 'gh pr ready 42')"
-assert_reason_budget "state-mismatch reason stays bounded" "$stale_reason"
-assert_reason_contains "state-mismatch keeps the typed route" \
-  "$stale_reason" "reviewed:"
-assert_reason_contains "state-mismatch keeps typed format" "$stale_reason" "reviewed:"
+assert_review_reason "state-mismatch reason" "$stale_reason"
 
-write_ack "yes"
+reject_choice "yes"
 malformed_reason="$(reason_for 'gh pr ready 42')"
-assert_reason_budget "malformed-reply reason stays bounded" "$malformed_reason"
-assert_reason_contains "malformed-reply keeps the typed route" \
-  "$malformed_reason" "reviewed:"
-assert_reason_contains "malformed-reply keeps typed format" "$malformed_reason" "reviewed:"
+assert_review_reason "malformed-reply reason" "$malformed_reason"
 
 assert_reason_budget "title denial stays bounded" \
   "$(reason_for "gh pr create --title \"add a cool thing\" --body '$TITLE_GRAPH'")"
 
-write_ack "reviewed: concise body"
+write_ack
 body_reason="$(reason_for "gh pr create $FEAT --body '$LONG_BODY'")"
 assert_reason_budget "size denial stays bounded" "$body_reason"
 assert_reason_contains "size denial names the writing skill" "$body_reason" 'boxlite-writing'
@@ -883,7 +888,7 @@ for prompt_file in "$fixture_plugin/.agents/prompts/pr/"{pr-review-ack,pr-review
   cp "$prompt_file" "$TMP/prompt-backup"
   for invalid in missing empty unresolved; do
     cp "$TMP/prompt-backup" "$prompt_file"
-    write_ack 'reviewed: preserve this acknowledgment'
+    write_ack
     case "$invalid" in
       missing) rm -f "$prompt_file" ;;
       empty) printf ' \n' > "$prompt_file" ;;
@@ -902,7 +907,7 @@ for prompt_file in "$fixture_plugin/.agents/prompts/pr/"{pr-review-ack,pr-review
   cp "$TMP/prompt-backup" "$prompt_file"
 done
 
-write_ack 'reviewed: preserve on oversized recovery'
+write_ack
 printf '%01300d\n' 0 > "$fixture_plugin/.agents/prompts/pr/pr-review-ack.md"
 jq -nc '{tool_input:{command:"gh pr ready 42"}}' | "$HOOK" \
   > "$TMP/prompt-stdout" 2> "$TMP/prompt-stderr"

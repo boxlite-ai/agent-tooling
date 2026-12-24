@@ -11,6 +11,7 @@ trap 'rm -rf "$scratch"' EXIT
 scratch="$(cd "$scratch" && pwd -P)"
 repo="$scratch/repo"
 git init -q "$repo"
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$repo"
 git -C "$repo" config user.email test@example.invalid
 git -C "$repo" config user.name fixture
 git -C "$repo" config core.hooksPath /dev/null

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Source-only PR size facade. Requires pr-target, jq, user-question, and timed-user-prompt.
+# Source-only PR size facade. Requires pr-target, jq, user-question, and verdict-audit-state.
 
 _pr_size_snapshot() { # resolved target -> target identity plus code additions
   local target="$1" repository host head base response filter
@@ -13,51 +13,30 @@ _pr_size_snapshot() { # resolved target -> target identity plus code additions
   jq -cS --argjson target "$(pr_target_binding "$target")" '$target + .' <<<"$response"
 }
 
-pr_size_check() { # context JSON {root,project,session,tooling}, resolved target, subcommand argv...
-  local context="$1" target="$2" snapshot status=0 spec record request_id state lines message project tooling
-  shift 2
+pr_size_check() { # context JSON {project,tooling}, resolved target
+  local context="$1" target="$2" snapshot shown state lines ask message project tooling
   project="$(jq -er .project <<<"$context")" || return 2
   tooling="$(jq -er .tooling <<<"$context")" || return 2
   [[ "$(jq -r .undo <<<"$target")" != true ]] || return 0
-  snapshot="$(_pr_size_snapshot "$target")" || status=$?
-  if (( status )); then
+  if ! snapshot="$(_pr_size_snapshot "$target")"; then
     printf 'Cannot determine the exact PR size. Use a direct command in its checkout, push the current branch first, and resolve API or target errors before retrying.\n'
     return 1
   fi
   lines="$(jq -r .lines <<<"$snapshot")"
   (( lines > 400 )) || return 0
+  # Commits and the PR number stay out: base movement or creation keeps the agent's choice.
+  shown="$(jq -cS '{host,repo,base_ref,head_ref,lines}' <<<"$snapshot")" || return 2
   mkdir -p "$project/.agents/state" || return 2
-  state="$project/.agents/state/pr-size-request.json"
-  spec="$(jq -nc --argjson snapshot "$snapshot" --argjson context "$context" '
-    {binding:($snapshot+{root:$context.root,session:$context.session}),
-     prefix:"pr-size-exception:",fallback:"split"}')" || return 2
-  record="$(timed_user_prompt request "$state" "$spec" 2>&1)" || {
-    printf '%s\n' "$record"
-    return 2
+  state="$project/.agents/state/pr-size-shown.json"
+  # An unreadable record counts as not shown.
+  [[ "$(verdict_audit_read_single_record "$state" 2>/dev/null)" != "$shown" ]] || return 0
+  ask="$(user_question pr-size "$tooling")" || return 2
+  message="$(user_question render "$tooling" pr/pr-size-choice "lines=$lines" "ask=$ask")" || return 2
+  # Record only after rendering, so a retry never passes on rules the agent did not get.
+  printf '%s\n' "$shown" | verdict_audit_write_atomic "$state" || {
+    printf 'Cannot record the PR size at %s; resolve it before retrying.\n' "$state"
+    return 1
   }
-  request_id="$(jq -r .id <<<"$record")"
-  status="$(jq -r .status <<<"$record")"
-  if [[ "$status" == accepted ]]; then
-    # Re-read after authorization; an API response or ref movement cannot borrow it.
-    target="$(pr_target_resolve "$@")" || return 2
-    [[ "$(_pr_size_snapshot "$target")" == "$snapshot" ]] || return 2
-    return 0
-  fi
-  if [[ "$status" == declined ]]; then
-    user_question render "$tooling" pr/pr-size-declined \
-      "request_id=$request_id" "state=$state" "tooling=$tooling" || return 2
-    return 1
-  fi
-  if [[ "$status" == expired ]]; then
-    user_question render "$tooling" pr/pr-size-expired "lines=$lines" \
-      "base=$(jq -r .base <<<"$snapshot")" "head=$(jq -r .head <<<"$snapshot")" \
-      "request_id=$request_id" "state=$state" "tooling=$tooling" || return 2
-    return 1
-  fi
-  message="$(user_question render "$tooling" pr/pr-size-exception "lines=$lines" \
-    "base=$(jq -r .base <<<"$snapshot")" "head=$(jq -r .head <<<"$snapshot")")" || return 2
-  [[ "$message" == *[![:space:]]* ]] || return 2
   printf '%s\n' "$message"
-  user_question instruction "$tooling" "$record" || return 2
   return 1
 }

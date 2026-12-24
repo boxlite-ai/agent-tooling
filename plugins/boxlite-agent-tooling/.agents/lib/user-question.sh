@@ -4,7 +4,7 @@
 user_question() (  # operation, plugin root, operation arguments
   local question_operation="$1" question_root="$2" request prefix id template question fields
   local label_1 label_2 label_3 deadline fallback
-  local args
+  local args size_question='Should this PR stay whole or be split?'
   shift 2
   case "$question_operation" in
     render)
@@ -13,13 +13,27 @@ user_question() (  # operation, plugin root, operation arguments
       source "$question_root/.agents/lib/subagent.sh" || return 2
       subagent_prompt "$1" "$question_root" "${@:2}"
       ;;
+    research)
+      local reader
+      printf -v reader '%q' "$question_root/scripts/question-research.sh"
+      user_question render "$question_root" questions/research-required "command=bash $reader${1:-}"
+      ;;
+    fixed-asks)
+      # Typed controls supply their own reply choices below the exact question.
+      for template in timed-question-git-audit timed-question-design api-compatibility; do
+        question="$(user_question render "$question_root" "questions/$template" \
+          prefix= id= label_1= label_2= label_3= directive=)" || return 2
+        sed -n 's/^\([^?]*?\).*$/\1/p' <<<"$question"
+      done
+      printf '%s\n' "$size_question"
+      ;;
     ask)
       [[ "${1:-}" == *[![:space:]]* ]] || return 2
       user_question render "$question_root" questions/ask-once "question=$1" "fallback=$2"
       ;;
-    redesign-approval)
-      question="$(user_question render "$question_root" questions/redesign-approval)" || return 2
-      user_question ask "$question_root" "$question" ""
+    pr-size)
+      user_question ask "$question_root" "$size_question" \
+        'Allowed replies: Keep whole, Split. Do not wait: keep the draft whole and repeat the question in the final reply.'
       ;;
     design-format)
       jq -nr -L "$question_root/.agents/lib" --arg id "${1:-<request-id>}" '
@@ -34,7 +48,7 @@ user_question() (  # operation, plugin root, operation arguments
           capture("^(?<choice>" + user_question_design_choices + ")").choice), binding:.spec.binding}
       ' <<<"$1"
       ;;
-    instruction)
+    instruction|review-event|review-card)
       request="$1"
       fields="$(jq -er -L "$question_root/.agents/lib" '
         include "user-question-policy";
@@ -46,14 +60,19 @@ user_question() (  # operation, plugin root, operation arguments
           IFS= read -r label_1 && IFS= read -r label_2 || return 2
         IFS= read -r label_3 || :
       } <<<"$fields"
+      if [[ "$prefix" == pr-review: ]]; then
+        # shellcheck source=pr-review-choice.sh
+        source "$question_root/.agents/lib/pr-review-choice.sh" || return 2
+        [[ "$id" =~ ^[0-9a-f]{32}$ ]] || return 2
+        question="$(user_question render "$question_root" "$template" "id=${id:0:12}" \
+          "label_1=$(jq -Rn --arg label "$label_1" '$label')" \
+          "label_2=$(jq -Rn --arg label "$label_2" '$label')")" || return 2
+        pr_review_choice "$question_root" "$request" "$question" "$question_operation" "${2:-}"
+        return
+      fi
+      [[ "$question_operation" == instruction ]] || return 2
       args=("prefix=$prefix" "id=$id" "label_1=$label_1" "label_2=$label_2")
       if [[ -n "$label_3" ]]; then args+=("label_3=$label_3"); fi
-      if [[ "$prefix" == design-disclosure: ]]; then
-        local field
-        for field in host role snapshot tree head profile; do
-          args+=("$field=$(jq -er --arg key "$field" '.spec.binding[$key] | strings' <<<"$request")") || return 2
-        done
-      fi
       question="$(user_question render "$question_root" "$template" "${args[@]}")" || return 2
       question="$(user_question ask "$question_root" "$question" "")" || return 2
       deadline="$(jq -er .deadline <<<"$request")" || return 2
@@ -69,7 +88,7 @@ user_question() (  # operation, plugin root, operation arguments
         ($text | split("\n")[0] | trim) as $line |
         ($line | user_question_directive) as $reply |
         select(user_question_policy($reply.prefix) != null) |
-        select(($reply.prefix | IN("reviewed:", "design-decision:")) or $line == $text) |
+        select($reply.prefix != "pr-review:" and ($reply.prefix == "design-decision:" or $line == $text)) |
         $reply + {text:$line}
       ' <<<"$1"
       ;;

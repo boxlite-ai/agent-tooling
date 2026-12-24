@@ -25,7 +25,7 @@ check() {
 }
 route() {
   bash -c 'source "$1/.agents/lib/user-question.sh";
-    user_question instruction "$1" '\''{"id":"fixture","deadline":123,"spec":{"fallback":"split","prefix":"pr-size-exception:"}}'\''' _ "$plugin"
+    user_question instruction "$1" '\''{"id":"fixture","deadline":123,"spec":{"fallback":"reflect-again","prefix":"commit-audit-decision:"}}'\''' _ "$plugin"
 }
 
 # A timeout variable alone says nothing about Remote Control being connected.

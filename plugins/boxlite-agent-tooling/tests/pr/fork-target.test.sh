@@ -102,7 +102,7 @@ check 'repo before verb' "gh pr -Rupstream/project create --draft --head alice:f
 check 'target options before draft' "gh pr create --repo upstream/project --head alice:feature --draft --body '$FORK_TEST_BODY'" ''
 check 'target options before draft retain summary check' "gh pr create --repo upstream/project --head alice:feature --draft --body 'Resolve forks. https://github.com/example/repo/issues/1'" 'TL;DR heading missing'
 check 'target options before draft retain privacy check' "gh pr create --repo upstream/project --head alice:feature --draft --body '$FORK_TEST_BODY Private chat: copied context.'" 'private context indicators'
-check 'target options before title' "gh pr create -R upstream/project -Halice:feature --title 'fix: resolve forks' --body '$FORK_TEST_BODY'" 'reviewed:'
+check 'target options before title' "gh pr create -R upstream/project -Halice:feature --title 'fix: resolve forks' --body '$FORK_TEST_BODY'" 'Reviewed, proceed'
 export FORK_TEST_REMOTE_BRANCH='feature/encoded#ref'
 check 'remote branch alias is encoded and matches local HEAD' "$draft -Rupstream/project --head alice:$FORK_TEST_REMOTE_BRANCH" ''
 export FORK_TEST_REMOTE_BRANCH=feature FORK_TEST_BASE_REF=release/next
@@ -121,11 +121,11 @@ export FORK_TEST_REMOTE_BRANCH=feature
 for verb in edit ready; do
   args=''; [[ "$verb" != edit ]] || args='--add-label ready'
   : > "$FORK_TEST_CALLS"
-  check "$verb preserves omitted selector" "gh pr $verb -R upstream/project $args" 'reviewed:'
+  check "$verb preserves omitted selector" "gh pr $verb -R upstream/project $args" 'Reviewed, proceed'
   calls="$(jq -s '[.[] | select(.[0]=="pr" and .[1]=="view")]|length' "$FORK_TEST_CALLS")"
   if [[ "$calls" == 1 ]]; then pass=$((pass+1)); else fail=$((fail+1)); printf 'FAIL shared PR lookup: %s calls\n' "$calls"; fi
   export FORK_TEST_SELECTOR=alice:feature
-  check "$verb preserves qualified selector" "gh pr $verb alice:feature $args --repo upstream/project" 'reviewed:'
+  check "$verb preserves qualified selector" "gh pr $verb alice:feature $args --repo upstream/project" 'Reviewed, proceed'
   export FORK_TEST_SELECTOR=''
 done
 if [[ "${1:-}" == --reproducer ]]; then
@@ -152,7 +152,7 @@ unset FORK_TEST_MOVE_ON_RENDER
 rm -f "$FORK_TEST_MOVED"
 
 export FORK_TEST_LINES=401
-state="$scratch/repo/.agents/state/pr-size-request.json"
+state="$scratch/repo/.agents/state/pr-size-shown.json"
 reset_target() {
   export FORK_TEST_OWNER=alice FORK_TEST_REPO=upstream/project FORK_TEST_HOST=github.com
   export FORK_TEST_BASE_REF=main FORK_TEST_BASE="$original_base" FORK_TEST_NUMBER=42
@@ -176,14 +176,11 @@ record_reply() {
 for dimension in owner repository host base_ref base_commit; do
   reset_target
   rm -f "$state"
-  check "fork above cap asks before $dimension change" "$draft -Rupstream/project -Halice:feature" 'Bypass limit'
-  [[ -f "$state" ]] || continue
-  old="$(jq -r .id "$state")"
-  record_reply "$state" "$old" "pr-size-exception: $old Bypass limit"
-  check 'exact fork bypass passes' "$draft -Rupstream/project -Halice:feature" ''
+  check "fork above guideline pauses before $dimension change" "$draft -Rupstream/project -Halice:feature" 'PR size: 401'
+  check 'repeated fork command passes' "$draft -Rupstream/project -Halice:feature" ''
   change_target "$dimension"
-  check "different $dimension needs new bypass" "$draft -R$FORK_TEST_HOST/$FORK_TEST_REPO -H$FORK_TEST_OWNER:feature -B$FORK_TEST_BASE_REF" 'Bypass limit'
-  [[ "$(jq -r .id "$state")" != "$old" ]] || fail=$((fail+1))
+  expected='PR size: 401'; [[ "$dimension" != base_commit ]] || expected=''
+  check "size choice after $dimension change" "$draft -R$FORK_TEST_HOST/$FORK_TEST_REPO -H$FORK_TEST_OWNER:feature -B$FORK_TEST_BASE_REF" "$expected"
 done
 reset_target
 export FORK_TEST_LINES=400
@@ -191,19 +188,19 @@ export FORK_TEST_LINES=400
 review_state="$scratch/repo/.agents/state/pr-review-request.json"
 for dimension in owner repository host base_ref base_commit pr_number; do
   reset_target
-  check "ready creates review request before $dimension change" 'gh pr ready -Rupstream/project' 'reviewed:'
+  check "ready creates review request before $dimension change" 'gh pr ready -Rupstream/project' 'Reviewed, proceed'
   [[ -f "$review_state" ]] || continue
   old="$(jq -r .id "$review_state")"
-  record_reply "$review_state" "$old" "reviewed: $old exact fork target"
+  record_reply "$review_state" "$old" 'Reviewed, proceed'
   change_target "$dimension"
-  check "different $dimension invalidates review" "gh pr ready -R$FORK_TEST_HOST/$FORK_TEST_REPO" 'reviewed:'
+  check "different $dimension invalidates review" "gh pr ready -R$FORK_TEST_HOST/$FORK_TEST_REPO" 'Reviewed, proceed'
   jq -e --arg id "$old" '.id!=$id and .status=="pending"' "$review_state" >/dev/null || fail=$((fail+1))
 done
 reset_target
-check 'ready primes final revalidation' 'gh pr ready -Rupstream/project' 'reviewed:'
+check 'ready primes final revalidation' 'gh pr ready -Rupstream/project' 'Reviewed, proceed'
 if [[ -f "$review_state" ]]; then
   id="$(jq -r .id "$review_state")"
-  record_reply "$review_state" "$id" "reviewed: $id exact fork target"
+  record_reply "$review_state" "$id" 'Reviewed, proceed'
   export FORK_TEST_MOVE_ON_RENDER=1
   check 'head movement after review preserves request and denies' 'gh pr ready -Rupstream/project' 'changed after review'
   jq -e --arg id "$id" '.id==$id and .status=="accepted"' "$review_state" >/dev/null || fail=$((fail+1))

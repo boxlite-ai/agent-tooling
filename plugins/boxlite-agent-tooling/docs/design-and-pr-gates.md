@@ -8,14 +8,15 @@ For contributor steps, see [design registration](../CONTRIBUTING.md#pull-request
 
 ## Design documents
 
-Policy: `boxlite-design-doc`; commands: [Contributing](../CONTRIBUTING.md#pull-request-descriptions); outline: [design issue template](../../../.github/ISSUE_TEMPLATE/design.md).
+[boxlite-design-doc](../.agents/skills/boxlite-design-doc/SKILL.md) applies [boxlite-research](../.agents/skills/boxlite-research/SKILL.md) to verify sources and compare options. Designs also require search coverage, a local log and the [design outline](../../../.github/ISSUE_TEMPLATE/design.md).
+
+The isolated auditor and advisor receive both skills in their review tasks. The worker verifies the same files before publishing a result. Changing either skill during review invalidates that result.
 
 `scripts/design-doc.sh` delegates provider reads and binding to `.agents/lib/design-doc.sh`.
 
 | Record in worktree Git directory | Binding / validation |
 | --- | --- |
 | `agent-tooling-design-doc.json` | Canonical root, branch/detached HEAD, readable nonempty provider content, leading TL;DR under 40 words. |
-| `agent-tooling-design-disclosure-<scope>.json` | Session-scoped decision to share one frozen review with one host role. The request contains identifiers and hashes. |
 | `agent-tooling-design-audit.json` | Root, branch, URL, live-content SHA-256; automatic results require worker provenance, while human overrules retain their binding. |
 | `agent-tooling-design-advice.json` | Fresh advice bound to the verdict and its worker task ID, with advisor provenance; overrules need none. |
 | `agent-tooling-design-worker.json` | Owned task ID, exact snapshot, review and collection deadlines, consumed or aborted status; only the owning task aborts it, and an unreadable record fails runs and the edit gate with one diagnostic naming it. |
@@ -26,7 +27,7 @@ An audit record without loop fields fails closed.
 - Notion child blocks fail closed; native block structure prevents literal text forging headings; design length has no total-word cap.
 - Missing/stale authority names the auditor route; fresh PASS also waits for advice; changed content requires review again.
 - Standalone `verdict` and `advice` submissions exit 2 with a diagnostic on stderr and cannot authorize edits.
-- Critical/high gaps FAIL; low/nit gaps remain advisory; every round checks the complete design skill and outline.
+- Critical/high gaps FAIL. Low/nit gaps remain advisory. Each round checks both standards and the outline.
 
 ### Audit task inputs
 
@@ -107,7 +108,11 @@ Tasks supply deadlines and frame untrusted records.
 
 Mechanism and trade-off gaps keep their usual severity.
 
-Design auditors, advisors, and commit or push auditors read the full design and log. Use public evidence or approval that covers every recipient.
+Required design, commit and push reviews run automatically under the [disclosure policy](../guidance/workflow.md#disclosure).
+Reviewers may receive private task inputs, including the design, research log, checkout paths, session identifiers and source evidence.
+For example, changing a staged file can require a fresh audit without another disclosure prompt.
+
+Publication and optional delegation need separate authority.
 
 In Notion, place the Markdown table in a top-level code block.
 
@@ -155,8 +160,8 @@ The rule is guidance, not a gate. Gates that ask for a human choice keep their p
 It first checks for a design-gate block from this session:
 
 - The design gate records a block when it denies an edit for a reason the agent can resolve.
-- Those reasons are: no design, an audit or advice due, a failed audit, or a due reflection.
-- A stopped audit loop or a redesign awaiting approval records nothing, because a human must choose.
+- Those reasons are: no design, an audit or advice due, a failed audit, a due reflection, or a due redesign.
+- A stopped audit loop records nothing, because a human must choose.
 - A binding error a human must fix, such as a missing provider token, still records a design-required block.
 - The reminder's pause line bounds that case to one extra turn.
 - At Stop, the record is deleted; on the same branch without a passed design, the turn continues once toward an audited design.
@@ -210,12 +215,27 @@ A design finding repeats when its exact line returns; a history gate counts any 
 | Eligible stalled high-only FAIL with an unused referee | Reserve one fresh referee; ordinary audit authority remains required. |
 | Eligible churning high-only FAIL with an unused Shrink | Reserve a smaller local draft; approved publication and complete ordinary review remain required. |
 | Non-converging FAIL without automatic recovery, eighth FAIL, or FAIL after reflection choice | Stop as INCOMPLETE and ask for a human decision. |
-| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. |
-| Reflect again | Require reflection, then permit one more audit. |
+| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. Covers [posting it](#posting-after-a-design-decision). |
+| Reflect again | Require reflection, then permit one more audit. Covers [posting the revision](#posting-after-a-design-decision). |
 | Overrule | Record `OVERRIDDEN`; retained `overruled:` findings are not re-raised. |
 | No answer after five minutes | Keep edits blocked. |
 
 The prompt hook records the human's first-line `design-decision: <request-id> <choice> <reason>` after checking the current request.
+
+#### Posting after a design decision
+
+One typed Redesign or Reflect again also approves posting the result, so the human decides once.
+
+| State | Posting to that design URL |
+| --- | --- |
+| Choice applied, loop open | Allowed for the draft and its audit revisions |
+| Loop stops again, or no answer | Wait for a new typed choice |
+| PASS or Overrule | The approval ends |
+
+- Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
+- The gate cannot tell a typed Redesign from an automatic Shrink or a rebound design, so its message names the URL and claims no approval.
+- The gate message carries this rule; nothing enforces it when an issue is edited.
+- Content must still be public evidence, and any other destination needs its own approval.
 
 Neither design agent has a force-pass card; they gate edits, not turn completion or commits.
 
@@ -268,9 +288,26 @@ Commit/push criteria compare the diff with authenticated `design-doc.sh show` ou
 
 ### Editor scope
 
-`.agents/lib/edit-scope.sh` exempts only targets outside every worktree/Git directory at both named and symlink-resolved locations.
+[The edit hook](../.agents/hooks/preflight-design-doc.sh) checks each distinct managed target worktree once per request. The tool directory anchors relative paths.
 
-- A directory without `.git` counts as outside; relative cwd, `~`, dot segments, dangling links, or unparseable targets retain the gate.
+For example, a patch from A moves a file between linked worktrees B and C. Their shared installation provides one revision. Each branch needs its own approval.
+
+```text
+patch → source in B and destination in C → check B → check C → allow
+                                             ↓          ↓
+                                         block in B  block in C
+```
+
+- [Target resolution](../.agents/lib/edit_scope.py) follows links, checks their locations and destinations, and finds the nearest worktree for new files.
+- The hook clears repository-local Git variables and asks Git for each target’s common directory.
+- Linked worktrees share the [installed revision](../scripts/install.sh) under `agent-tooling/current` in that directory. Editing needs no separate installation in a linked worktree.
+- The host checks the cached checkout offline and runs its own verifier. The commit and push gates still check each worktree’s Git hook configuration.
+- With neither a local `.agent-tooling` directory nor a shared `agent-tooling` cache, a repository is unmanaged. The hook skips it without fetching a design or creating recovery files.
+- Unmanaged targets and paths outside repositories leave the other checks intact. A mixed patch requires approval in each managed worktree.
+- An incomplete installation, invalid local profile or conflicting hold blocks the edit. Repair the named installation before retrying.
+- Missing targets in the payload, uncertain ownership, link loops and Git metadata block the request.
+- On denial, complete registration or review in the named worktree. Only the matching session in that checkout can answer a pending decision.
+- Retry the whole edit after recovery. A human overrule covers only the corresponding worktree and design.
 - Shell commands, other clients, and arbitrary MCP writers remain outside this hook; workflow design requirements still apply.
 - Shell execution retains host permissions and independent Git/PR checks; no research-command allowlist applies.
 
@@ -291,7 +328,13 @@ Run the exact action printed by the edit gate:
 bash "/absolute/installed/plugin/scripts/design-doc.sh" run
 ```
 
-The host Bash hook derives the role and checks [disclosure](#private-design-disclosure) before launching a fresh CLI. The command itself only reports status.
+The host Bash hook selects the role and launches a fresh CLI before the shell command runs. The command itself only reports status.
+
+The configured model service can receive private inputs before shell approval, even if the host later denies the command.
+Use a service trusted for the checkout. Its account and permissions can differ from the parent's.
+
+Only an exact anonymous issue URL and body match lets the worker use prefetched research.
+With a private design or mismatched issue, review proceeds with an empty research cache.
 
 The hook distinguishes executable runner commands from literal arguments and quoted examples using the shared shell scanner.
 Only the exact canonical action launches a worker; prefixes, suffixes, compound execution, and evaluated runner payloads are denied.
@@ -334,10 +377,7 @@ flowchart LR
     A[Exact Bash action] --> B[Host-owned supervisor]
     B --> C[Freeze public research]
     C --> D[Capture design and log]
-    D -->|Audit, advice, referee| T[Freeze tracked source locally]
-    T --> P{Exact public design or consumed approval?}
-    P -->|Yes| E[Claim and launch fresh worker]
-    P -->|No| R[Stop before launch and request approval]
+    D -->|Audit, advice, referee| E[Freeze tracked source and launch fresh worker]
     D -->|Shrink| H[Reserve local design draft]
     H --> I[Approved publication and complete ordinary review]
     I --> D
@@ -353,28 +393,6 @@ flowchart LR
 
 Python's standard library owns bounded streams, typed MCP messages, and Windows Job Objects; Bash/JQ retain validation and atomic state publication.
 This runtime dependency avoids separate platform-specific JSON and process supervisors.
-
-#### Private design disclosure
-
-The pre-tool hook can run before shell approval. Check [disclosure](../guidance/workflow.md#disclosure) for every input before requesting a run.
-
-| Design evidence | Launch rule |
-| --- | --- |
-| Anonymous GitHub issue URL and body exactly match the registered live snapshot | Proceed with the usual assignment checks. Public proof covers only the design body. |
-| Notion, Linear, private GitHub, offline research, failed anonymous read or mismatched revision | Require a matching typed approval before invoking the reviewer or exposing its broker. |
-| Missing session, refusal, silence or invalid state | Keep the worker blocked. |
-
-For example, a Notion review stops after local capture. Inspect the design and log with `design-doc.sh show`, then check the tracked checkout, history and configured model service.
-
-1. Read the displayed role, host, snapshot, tree, HEAD and destination profile. Each request lasts five minutes from creation.
-2. In the same session, type `design-disclosure: <request-id> Approve` or `design-disclosure: <request-id> Decline`. A decline blocks that request.
-3. After approval, retry the exact action. The hook compares the checkout, branch, URL, design, log, review state, source and destination again.
-
-The transaction spends approval once before launch, even if setup later fails. A new role, changed inputs or expired approval requires a fresh request.
-
-The profile digest covers the installed policy and worker environment. It cannot attest to provider-side routing.
-
-Disclosure grants permission to share the specified inputs. The assigned verdict and advice still control edits.
 
 #### Worker profile
 
@@ -511,9 +529,18 @@ Use a direct launcher call with the host's session environment. Direct `gh` comm
 | Edit/ready | Resolve PR refs, repository, number, body; omitted selectors preserve gh branch tracking. |
 | Unsupported | Duplicate/dynamic targets, URL selectors, base-changing edits, environment overrides. |
 
-Size/review authority binds host, repository, refs, commits, PR identity, and session where applicable; targets recheck before publication.
+Review authority binds host, repository, refs, commits, PR identity, and session; targets recheck before publication.
 
-For example, 612 code additions trigger **Bypass limit** or **Split PR**. A bypass binds that diff without requiring justification.
+### Choice above 400 lines
+
+The gate refuses the first attempt at each measured size and gives the agent the rules in [pr-size-choice.md](../.agents/prompts/pr/pr-size-choice.md). Repeating the command keeps the pull request whole.
+
+For example, a new pull request adds 612 code lines for one feature that cannot be tested in parts. The agent records that reason in the description and repeats the command, which passes the size check.
+
+- **Person:** the agent asks once only when instructions conflict or a missing requirement decides the outcome. It keeps the draft whole without waiting.
+- **New pause:** a different line count, host, repository, base branch, head owner or head branch pauses again. A moved base commit or a newly created pull request does not.
+- **Record:** `.agents/state/pr-size-shown.json` holds the last size shown. Later sessions in the same checkout share it. An unreadable record pauses again and an unwritable one refuses.
+- **Limit:** the gate cannot prove the agent weighed the choice. The reason in the description and human review expose a poor one.
 
 Creation becoming an existing PR changes identity; later GitHub writes cannot be atomic with the hook.
 
@@ -523,7 +550,6 @@ Creation becoming an existing PR changes identity; later GitHub writes cannot be
 | Exclude | `*.spec.ts`, `*_test.go`, `tests/`, recognized prose, assets/data/logs, lockfiles; classifier owns exact list. |
 | Renames | Test destinations excluded; otherwise either code name counts; repository attributes cannot override classification. |
 | Completeness | Validate names/statistics; ≥300 returned files deny because GitHub may truncate even prose-only comparisons. |
-| Decision | Bypass needs no reason, binds exact diff; split persists on retry; changed HEAD invalidates bypass, even for excluded files. |
 
 Git pushes, API/browser writes, and stack commands bypass per-PR size checking; other publication checks still apply.
 

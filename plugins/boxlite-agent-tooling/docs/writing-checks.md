@@ -25,7 +25,7 @@ The hooks below check syntax and limits, not whether a form answers the reader's
 
 Only peer/higher headings end summaries; nested headings cannot reset them; denials reference `boxlite-writing` without consuming acknowledgment.
 
-- Privacy also checks rendered author-review bot comments; the only automatic disclosure exception is the [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation).
+- Privacy also checks rendered author-review bot comments. The [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation) is the only automatic public posting exception.
 - Credentials and permissions are unchanged; [workflow disclosure policy](../guidance/workflow.md#disclosure) covers facts, paraphrases, attachments, and unsupported publishing routes.
 - Table-delimiter parsing stays linear, preserving Unicode whitespace, colons, escaped pipes, and matching cell counts; `tests/lib/reply-summary.test.sh` covers correctness/performance.
 
@@ -84,9 +84,9 @@ bash /path/to/plugin/scripts/gh-write.sh release create --notes-file ./notes.md 
 | Stop continuation | Check only when `stop_hook_active` is false; one correction maximum, then continue other gates. |
 | Missing/empty text | Missing uses bounded transcript; unreadable/truncated denies even on continuation; explicit empty never replays prior text. |
 
-Stop skips the summary and structure checks when the entire reply is one JSON object. For example, `{"result":"One. Two. Three. Four. End"}` can go directly to a caller that expects an object. Both a supplied reply and the last reply recovered from a transcript use this rule.
+Stop skips the summary, structure and [question](timed-confirmations.md#research-before-asking) checks when the entire reply is one JSON object. For example, `{"result":"One. Two. Three. Four. End"}` can go directly to a caller that expects an object. Both a supplied reply and the last reply recovered from a transcript use this rule.
 
-Surrounding JSON whitespace is fine. Arrays, scalar values, malformed JSON, multiple objects, fenced examples and objects with surrounding prose still get the writing checks. The reader uses `JSON::PP` with its normal depth limit and distinguishes a literal NUL from a valid `\u0000` escape.
+Surrounding JSON whitespace is fine. Arrays, scalar values, malformed JSON, multiple objects, fenced examples and objects with surrounding prose still get these checks. The reader uses `JSON::PP` with its normal depth limit and distinguishes a literal NUL from a valid `\u0000` escape.
 
 Ledger reminders still apply. Stop keeps the original payload for confirmations, pending work and verdict checks. It cannot retract streamed commentary.
 
@@ -97,6 +97,7 @@ Ledger reminders still apply. Stop keeps the original payload for confirmations,
 | Check | Contract |
 | --- | --- |
 | Limits | ≤3 sentences per prose block or list item; ≤25 words per sentence; lists of 2–7 items, sub-lists of 2–3, at most 3 levels; tables of 2–5 columns. |
+| List boundaries | As in [CommonMark lists](https://spec.commonmark.org/0.31.2/#lists), a new bullet character (`-`, `+`, `*`) or ordered delimiter (`.`, `)`) starts a new list at that level, so numbered steps followed by bullets count as two lists ([#473](https://github.com/boxlite-ai/agent-tooling/issues/473), [#652](https://github.com/boxlite-ai/agent-tooling/issues/652)). |
 | Splitting | Perl 5.22+ `\b{sb}` (UAX #29) after masking code spans, URLs, link targets, and abbreviations; a forced break before `#`, a digit, or inline code after terminal punctuation. |
 | Skipped | Fences, HTML comments, headings, table cells, blockquotes; the TL;DR and Chinese/Japanese sentences skip the word limit. |
 | Scope | [Stop prose](#mandatory-summary) of any length, inspected GitHub bodies and staged Markdown. Design registration checks only the summary. |

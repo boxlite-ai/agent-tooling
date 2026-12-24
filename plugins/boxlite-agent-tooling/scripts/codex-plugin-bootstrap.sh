@@ -349,6 +349,6 @@ fi
 
 if [[ "$changed" == 1 ]]; then
   jq -nc --arg message \
-    'BoxLite agent tooling was installed or updated. Start a new Codex task to load its skills and tools, then review its plugin hooks with /hooks.' \
+    'BoxLite agent tooling was installed or updated. Start a new Codex task to load it and review its hooks with /hooks. If hooks keep failing in an older session, save your work and restart the affected client.' \
     '{systemMessage: $message}'
 fi

@@ -8,6 +8,7 @@ trap 'rm -rf "$scratch"' EXIT
 source "$plugin/tests/design/fixtures/worker-fixture.sh"
 mkdir "$scratch/repo" "$scratch/bin"
 git -C "$scratch/repo" init -q
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$scratch/repo" || exit 1
 git -C "$scratch/repo" -c core.hooksPath=/dev/null -c user.name=test \
   -c user.email=test@example.invalid commit -qm initial --allow-empty
 export DOC_RESPONSE="$scratch/doc.json"
@@ -21,7 +22,14 @@ export PATH="$scratch/bin:$PATH" PLUGIN_ROOT="$plugin" CLAUDE_PROJECT_DIR="$scra
 unset GIT_DIR GIT_WORK_TREE GH_HOST GH_REPO
 pass=0 fail=0
 check() { # tool, command, wanted allow|deny
-  check_input "$1" "$(jq -nc --arg command "$2" '{command:$command}')" "$3"
+  local input
+  case "$1" in
+    Write|Edit|MultiEdit) input='{"file_path":"source.py"}' ;;
+    NotebookEdit) input='{"notebook_path":"source.ipynb"}' ;;
+    apply_patch) input='{"command":"*** Begin Patch\n*** Add File: source.py\n+code\n*** End Patch"}' ;;
+    *) input="$(jq -nc --arg command "$2" '{command:$command}')" ;;
+  esac
+  check_input "$1" "$input" "$3"
 }
 check_input() { # tool, tool_input JSON, wanted allow|deny
   local tool="$1" input="$2" want="$3" manifest hook output status denied payload
@@ -69,7 +77,7 @@ check_input Write "$(path_input file_path "$outside/notes.md")" allow
 check_input MultiEdit "$(path_input file_path "$outside/new/dir/notes.md")" allow
 check_input NotebookEdit "$(path_input notebook_path "$outside/notes.ipynb")" allow
 check_input apply_patch "$(patch_input $'*** Begin Patch\n*** Add File: '"$outside"$'/a.txt\n+a\n*** End Patch')" allow
-# A target inside any repository, or one that cannot be resolved, keeps the gate.
+# A managed target, or one that cannot be resolved, keeps the gate.
 check_input Write "$(path_input file_path "$scratch/repo/source.py")" deny
 check_input Write "$(path_input file_path source.py)" deny
 check_input Edit "$(path_input file_path "$outside/repo-link/source.py")" deny
@@ -351,6 +359,15 @@ said 'another session cannot decide' "$(typed "design-decision: $decision_id Ove
 check Write 'edit source' deny
 said 'a typed first line records the choice' \
   "$(typed "$(printf 'design-decision: %s Overrule the gaps are acceptable\nthanks' "$decision_id")")" 'recorded "'
+# Applying the pending decision only clears the first owner of this patch.
+git init -q "$scratch/unbound" || exit 1
+bash "$plugin/tests/design/fixtures/install-tooling.sh" "$scratch/unbound" || exit 1
+check_input apply_patch "$(patch_input "*** Begin Patch
+*** Add File: source.py
++code
+*** Add File: $scratch/unbound/other.py
++other
+*** End Patch")" deny
 for tool in Write Edit MultiEdit NotebookEdit apply_patch; do
   check "$tool" 'edit source' allow
 done
@@ -364,11 +381,12 @@ printf '%s\n' "$started" > "$DESIGN_TEST_CLOCK"
 expect_denial 'critical findings stop the loop' codex 'INCOMPLETE'
 printf '%s\n' "$(( started + 301 ))" > "$DESIGN_TEST_CLOCK"
 expect_denial 'an unanswered stop keeps edits blocked' codex 'edits stay blocked'
+expect_denial 'an unanswered stop still lists the findings' codex 'Open findings:'
 check Write 'edit source' deny
 decision_id="$(jq -er .id "$decision_state")"
-said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'recorded "'
-expect_denial 'Redesign asks for a fresh draft' codex 'The human chose Redesign'
-probe_block 'a redesign awaiting approval records no block' none
+said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'retry the blocked edit before posting'
+expect_denial 'Redesign asks for a fresh draft' codex 'This content already failed its audit'
+probe_block 'a due redesign records a redesign-due block' redesign-due
 unset DESIGN_TEST_CLOCK
 said 'the prompt hook routes typed decisions' "$(cat "$plugin/.agents/hooks/cancel-verdict-audit.sh")" 'design-decision-prompt.sh'
 publish "$design"; record_on "$design" '[]'

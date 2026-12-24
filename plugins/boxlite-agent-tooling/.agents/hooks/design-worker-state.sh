@@ -72,40 +72,6 @@ worker_human_decision() { # live capture -> an accepted decision for this exact 
       and .history_hash==$history)' <<<"$record" >/dev/null
 }
 
-# Requests, host replies and one-use grants share the clone-wide design transaction.
-worker_disclosure() {
-  local directory input session path request spec id
-  # shellcheck source=../lib/user-question.sh
-  source "$plugin_root/.agents/lib/user-question.sh" || return 1
-  # shellcheck source=../lib/timed-user-prompt.sh
-  source "$plugin_root/.agents/lib/timed-user-prompt.sh" || return 1
-  directory="$(git -C "$2" rev-parse --absolute-git-dir)" || return 1
-  input="$(head -c 8193)" || return 1
-  (( ${#input} <= 8192 )) || return 1
-  session="$(jq -er 'select(.host | IN("claude","codex")) | .session | strings' <<<"$input")" || return 1
-  [[ "$session" =~ ^git-[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 1
-  path="$directory/agent-tooling-design-disclosure-$session.json"
-  if [[ "$1" == disclosure-reply ]]; then
-    request="$(timed_user_prompt_read "$path")" || return 1
-    id="$(jq -er --argjson reply "$input" 'select(.spec.prefix=="design-disclosure:" and .id==$reply.id
-      and .spec.binding.session==$reply.session and .spec.binding.host==$reply.host) | .id' <<<"$request")" || return 1
-    timed_user_prompt prompt-reply "$path" "$id" "$(jq -er .line <<<"$input")"
-    return
-  fi
-  spec="$(jq -ce '{binding:.,prefix:"design-disclosure:",fallback:"keep-private"}' <<<"$input")" || return 1
-  request="$(timed_user_prompt request "$path" "$spec")" || return 1
-  case "$(jq -er .status <<<"$request")" in
-    accepted)
-      id="$(jq -er .id <<<"$request")" || return 1
-      timed_user_prompt consume "$path" "$id" >/dev/null || return 1
-      printf '%s\n' '{"approved":true}' ;;
-    pending)
-      user_question instruction "$plugin_root" "$request" >&2
-      return 1 ;;
-    *) _design_doc_error 'private design disclosure declined or expired; worker blocked' ;;
-  esac
-}
-
 worker_transition() {
   # The design library consumes these two dynamically scoped publication inputs.
   # shellcheck disable=SC2034
@@ -236,7 +202,7 @@ case "${1:-}" in
       printf 'the reply does not match the pending request, session, branch, or HEAD'; exit 1;
     }
     timed_user_prompt prompt-reply "$state" "$(jq -r .id <<<"$input")" "$(jq -r .line <<<"$input")" >/dev/null || exit 1
-    printf 'recorded "%s"; the next edit attempt applies it\n' "$(jq -r .line <<<"$input")" ;;
+    printf 'recorded "%s"; retry the blocked edit before posting, which applies it\n' "$(jq -r .line <<<"$input")" ;;
   diagnostics)
     directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 2
     head -c 65536 | verdict_audit_write_atomic "$directory/agent-tooling-design-worker-diagnostics.json" ;;
@@ -261,7 +227,6 @@ case "${1:-}" in
   binding) shift; _design_doc_binding "$@" ;;
   log) _design_doc_log_store "$2" ;;
   snapshot) worker_snapshot "$2" ;;
-  disclosure|disclosure-reply) worker_disclosure "$1" "$2" ;;
   claim|publish|shrink) worker_transition "$1" "$2" ;;
   *) exit 2 ;;
 esac

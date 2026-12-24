@@ -155,7 +155,9 @@ git_audit_decision_reply "$payload" "$project_dir" "$tooling_root" && exit 0
 # A failed confirmation approves nothing; report it to the session and keep the prompt.
 # shellcheck source=../lib/user-question.sh
 source "$tooling_root/.agents/lib/user-question.sh" || exit 2
-if [[ "$prompt_text" =~ ^[[:space:]]*(reviewed:|pr-size-exception:) ]]; then
+if [[ "$prompt_text" =~ \[[0-9a-f]{12}\] &&
+      ( "$prompt_text" =~ ^[[:space:]]*"<send_user_message_question_reply>" ||
+        "$prompt_text" =~ ^[[:space:]]*(Reviewed,\ proceed|Keep\ draft)\ \[ ) ]]; then
   # shellcheck source=../lib/pr-question-reply.sh
   source "$tooling_root/.agents/lib/pr-question-reply.sh" || exit 2
   if pr_reply_result="$(pr_question_reply "$payload" "$project_dir" "$tooling_root" 2>&1)"; then
@@ -174,7 +176,7 @@ if user_question api-match "$tooling_root" "$payload" >/dev/null; then
   fi
 fi
 # The receiver validates typed decisions after internal wakes have been filtered.
-if [[ "$prompt_text" =~ ^[[:space:]]*design-(decision|disclosure): ]]; then
+if [[ "$prompt_text" =~ ^[[:space:]]*design-decision: ]]; then
   printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$project_dir" \
     bash "$tooling_root/.agents/hooks/design-decision-prompt.sh"
 fi

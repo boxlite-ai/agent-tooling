@@ -5,7 +5,7 @@ placeholders: plugin_root
 description: Pre-code design audit.
 ---
 
-- Read `{{plugin_root}}/skills/boxlite-design-doc/SKILL.md`, Research and Design.
+- Apply the supplied `boxlite-research` and `boxlite-design-doc` standards.
 - Use exact snapshot and broker evidence only. Headings and links prove nothing.
 - Each round: run all steps, report all gaps together.
 
