@@ -254,10 +254,11 @@ check_eq "installed plugin reports the adopted release after upgrade" \
 [[ ! -e "$FAKE_STATE/plugin-enabled" ]] \
   && ok "upgrade preserves the intentionally disabled state" \
   || bad "upgrade preserves the intentionally disabled state"
-if jq -e '.systemMessage | test("new Codex task")' "$TMP/out" >/dev/null 2>&1; then
-  ok "upgraded plugin asks for a new task"
+if jq -e '.systemMessage | contains("new Codex task") and contains("/hooks") and
+    test("restart.*(session|client)"; "i")' "$TMP/out" >/dev/null 2>&1; then
+  ok "upgrade explains fresh hook review and recovery for open sessions"
 else
-  bad "upgraded plugin asks for a new task (stdout=$(cat "$TMP/out"))"
+  bad "upgrade omits hook recovery for open sessions (stdout=$(cat "$TMP/out"))"
 fi
 
 upgrades_after_transition="$(command_count '^plugin marketplace upgrade ')"
