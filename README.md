@@ -257,6 +257,17 @@ For example, repository tooling and the installed plugin can both be at 0.1.35 w
 
 A hold constrains repository tooling; it does not silently roll back host plugins. A mismatched host-plugin version fails bootstrap. Disabled plugins stay disabled; installing files does not grant hook trust.
 
+### Recover from repeated Codex hook failures
+
+After an update, an open session can report `plugin contents changed; hook approval required` on every command.
+The session may still use [earlier approvals](https://github.com/openai/codex/issues/66711).
+
+1. Open a fresh Codex client and inspect `/hooks` or **Settings → Hooks**. Review any changed plugin before granting trust.
+2. Save your work and restart affected clients if their sessions still report failures. Keep intentionally disabled plugins disabled.
+3. Run `git status` in each affected session. Check that the enabled hooks complete on the command itself.
+
+If the review action is [missing](https://github.com/openai/codex/issues/67571) even in a fresh client, report the error and Codex version. Leave approval records intact.
+
 ### Upgrade across a breaking release
 
 A breaking release requires re-copying the three `.agent-tooling/*.sh` templates listed above and rerunning `./.agent-tooling/install.sh`.
