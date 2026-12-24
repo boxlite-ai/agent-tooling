@@ -222,8 +222,7 @@ echo 'PASS display preserves surrounding lines, quotes and URL queries'
 source "$plugin/.agents/lib/user-question.sh"
 fixed="$(user_question fixed-asks "$plugin")"
 for ask in 'Bypass the 400-line guideline for this PR?' 'How should the Git audit continue?' \
-  'The design audit stopped. How should it continue?' 'Do you want to skip the compatibility gate?' \
-  'Do you approve this redesign?'; do
+  'The design audit stopped. How should it continue?' 'Do you want to skip the compatibility gate?'; do
   grep -Fxq "$ask" <<<"$fixed"
 done
 line="${valid%Question — *}Question — $ask"

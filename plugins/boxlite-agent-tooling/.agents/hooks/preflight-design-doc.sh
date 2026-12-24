@@ -84,7 +84,7 @@ session="$(jq -r '.session_id // "" | strings' <<<"$payload")" || session=''
 
 # A stopped loop waits for a typed choice. Apply the recorded choice once.
 design_decision() {
-  local root decisions spec decision choice reason approval reply_format id
+  local root decisions spec decision choice reason reply_format id
   # shellcheck source=../lib/timed-user-prompt.sh
   source "$plugin_root/.agents/lib/timed-user-prompt.sh" || deny 'design decision unavailable'
   root="$(jq -r .repo_root <<<"$request")"
@@ -110,9 +110,8 @@ design_decision() {
       (( status != 0 )) || return 0
       (( status == 3 )) || deny 'audit request unreadable' ;;
     expired)
-      approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
       decision="$(user_question render "$plugin_root" design/audit-expired \
-        "findings=$(listed open_findings)" "approval=$approval")" || deny 'redesign instruction unavailable'
+        "findings=$(listed open_findings)")" || deny 'redesign instruction unavailable'
       deny "$decision" ;;
     *)
       reason='the FAIL limit was reached'
@@ -162,9 +161,9 @@ while IFS= read -r record <&3; do
     deny "$message"
   fi
   if [[ "$(jq -r .redesign <<<"$request")" == true ]]; then
-    approval="$(user_question redesign-approval "$plugin_root")" || deny 'redesign question unavailable'
-    message="$(user_question render "$plugin_root" design/audit-redesign "approval=$approval")" \
-      || deny 'redesign instruction unavailable'
+    message="$(user_question render "$plugin_root" design/audit-redesign \
+      "design_url=$(jq -r .design_url <<<"$request")")" || deny 'redesign instruction unavailable'
+    record_agent_block redesign-due
     deny "$message"
   fi
   if [[ "$(jq -r .reflection_due <<<"$request")" == true ]]; then

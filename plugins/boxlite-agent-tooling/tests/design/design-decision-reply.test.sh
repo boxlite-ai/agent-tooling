@@ -141,6 +141,9 @@ cp "$foreign_state" "$state"
 unchanged 'request belonging to another repository is rejected' "$valid"
 cp "$scratch/own-request" "$state"
 
+check 'Redesign states that it posts' grep -Eq 'Redesign <reason>. — .*post it to this design' "$scratch/gate-err"
+check 'Reflect again states that it posts' grep -Eq 'Reflect again <reason>. — .*post the revision to this design' "$scratch/gate-err"
+
 old_id="$id"; old_reply="$answer"
 publish "$design"$'\n\nChanged scope.'
 gate
@@ -159,6 +162,8 @@ for choice in Redesign Overrule; do
   gate
   if [[ "$choice" == Redesign ]]; then
     check 'Redesign requires fresh content' grep -q 'The human chose Redesign' "$scratch/gate-err"
+    check 'Redesign names its only destination' grep -Fq "$(jq -r .url "$audit")" "$scratch/gate-err"
+    check 'Redesign asks for no second approval' test "$(grep -Eic 'do you approve|ask once' "$scratch/gate-err")" = 0
   else
     check 'Overrule permits the edit' test "$gate_status" = 0
     check 'Overrule is OVERRIDDEN, never PASS' json '.verdict=="OVERRIDDEN"' "$audit"

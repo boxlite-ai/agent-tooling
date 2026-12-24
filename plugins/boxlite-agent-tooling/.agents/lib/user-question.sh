@@ -20,7 +20,7 @@ user_question() (  # operation, plugin root, operation arguments
       ;;
     fixed-asks)
       # Typed controls supply their own reply choices below the exact question.
-      for template in timed-question-size timed-question-git-audit timed-question-design api-compatibility redesign-approval; do
+      for template in timed-question-size timed-question-git-audit timed-question-design api-compatibility; do
         question="$(user_question render "$question_root" "questions/$template" \
           prefix= id= label_1= label_2= label_3= directive=)" || return 2
         sed -n 's/^\([^?]*?\).*$/\1/p' <<<"$question"
@@ -29,10 +29,6 @@ user_question() (  # operation, plugin root, operation arguments
     ask)
       [[ "${1:-}" == *[![:space:]]* ]] || return 2
       user_question render "$question_root" questions/ask-once "question=$1" "fallback=$2"
-      ;;
-    redesign-approval)
-      question="$(user_question render "$question_root" questions/redesign-approval)" || return 2
-      user_question ask "$question_root" "$question" ""
       ;;
     design-format)
       jq -nr -L "$question_root/.agents/lib" --arg id "${1:-<request-id>}" '

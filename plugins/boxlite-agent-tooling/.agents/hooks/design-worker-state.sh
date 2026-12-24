@@ -202,7 +202,7 @@ case "${1:-}" in
       printf 'the reply does not match the pending request, session, branch, or HEAD'; exit 1;
     }
     timed_user_prompt prompt-reply "$state" "$(jq -r .id <<<"$input")" "$(jq -r .line <<<"$input")" >/dev/null || exit 1
-    printf 'recorded "%s"; the next edit attempt applies it\n' "$(jq -r .line <<<"$input")" ;;
+    printf 'recorded "%s"; retry the blocked edit before posting, which applies it\n' "$(jq -r .line <<<"$input")" ;;
   diagnostics)
     directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 2
     head -c 65536 | verdict_audit_write_atomic "$directory/agent-tooling-design-worker-diagnostics.json" ;;
