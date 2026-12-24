@@ -160,15 +160,10 @@ while IFS= read -r record <&3; do
     message="$(user_question render "$plugin_root" design/audit-shrink)" || deny 'shrink instruction unavailable'
     deny "$message"
   fi
-  if [[ "$(jq -r .redesign_covers_posting <<<"$request")" == true ]]; then
+  if [[ "$(jq -r .redesign <<<"$request")" == true ]]; then
     message="$(user_question render "$plugin_root" design/audit-redesign \
       "design_url=$(jq -r .design_url <<<"$request")")" || deny 'redesign instruction unavailable'
     record_agent_block redesign-due
-    deny "$message"
-  fi
-  if [[ "$(jq -r .redesign <<<"$request")" == true ]]; then
-    message="$(user_question render "$plugin_root" design/audit-fresh-draft)" \
-      || deny 'fresh draft instruction unavailable'
     deny "$message"
   fi
   if [[ "$(jq -r .reflection_due <<<"$request")" == true ]]; then

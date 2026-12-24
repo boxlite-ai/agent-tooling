@@ -161,7 +161,7 @@ for choice in Redesign Overrule; do
   prompt "design-decision: $id $choice Use the selected recovery"
   gate
   if [[ "$choice" == Redesign ]]; then
-    check 'Redesign requires fresh content' grep -q 'The human chose Redesign' "$scratch/gate-err"
+    check 'Redesign requires fresh content' grep -q 'This content already failed its audit' "$scratch/gate-err"
     check 'Redesign names its only destination' grep -Fq "$(jq -r .url "$audit")" "$scratch/gate-err"
     check 'Redesign asks for no second approval' test "$(grep -Eic 'do you approve|ask once' "$scratch/gate-err")" = 0
   else
@@ -180,8 +180,8 @@ publish "$design"
 (cd "$repo" && bash "$cli" register "$url") >/dev/null
 gate
 check 'a rebound design stays blocked' test "$gate_status" = 2
-check 'a rebound design claims no human choice' test "$(grep -Ec 'The human chose|without asking again' "$scratch/gate-err")" = 0
-check 'a rebound design still needs a fresh draft' grep -q 'already failed' "$scratch/gate-err"
+check 'a rebound design claims no human choice' test "$(grep -c 'The human chose' "$scratch/gate-err")" = 0
+check 'a rebound design needs its own Redesign' grep -qF "only if the human typed Redesign for $url," "$scratch/gate-err"
 url="$original_url"
 
 # The second provider read inside decide must not authorize different content.

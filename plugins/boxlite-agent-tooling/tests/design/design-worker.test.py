@@ -255,7 +255,7 @@ class OwnedWorker(unittest.TestCase):
         denial = self.gate()
         self.assertNotEqual(denial.returncode, 0)
         self.assertIn("A design Shrink is reserved", denial.stderr)
-        self.assertNotIn("The human chose Redesign", denial.stderr)
+        self.assertNotIn("This content already failed its audit", denial.stderr)
         status = self.cli("run")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn(marker["task_id"], status.stdout)

@@ -69,9 +69,6 @@ def da_reflection_due:
   .verdict == "FAIL" and .reflection == null
   and (((da_blocked | not) and da_recovery_action == "none" and (.failures | length) >= 2) or .extra);
 def da_redesign($digest): .verdict == "NONE" and .content_sha256 == $digest;
-# A Shrink also leaves NONE on the failed content, so its loop cannot prove a human choice.
-def da_redesign_covers_posting($url; $digest):
-  da_redesign($digest) and .url == $url and .recovery_state.shrink == null;
 def da_passed($url; $digest):
   .url == $url and .content_sha256 == $digest and (.verdict | IN("PASS","OVERRIDDEN"));
 # The verdict an advice record answers: a FAIL's attempt id, or the PASSed
@@ -95,8 +92,7 @@ def da_request($root; $url; $digest; $history):
    recovery:(da_effective_progress | audit_loop_classify),
    recovery_action:(if $live then da_recovery_action else "none" end),
    shrink_pending:(.recovery_state.shrink != null and .recovery_state.shrink.result == null),
-   redesign:da_redesign($digest), redesign_covers_posting:da_redesign_covers_posting($url; $digest),
-   history_hash:$history, failure_ids:.failures};
+   redesign:da_redesign($digest), history_hash:$history, failure_ids:.failures};
 # Ordinary reviews retain original progress; recovery decisions affect a copied view.
 def da_record($v; $url; $digest):
   if da_blocked then error("the research loop stopped for the human; their decision comes first")

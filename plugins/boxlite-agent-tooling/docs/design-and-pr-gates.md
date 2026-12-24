@@ -160,7 +160,7 @@ The rule is guidance, not a gate. Gates that ask for a human choice keep their p
 It first checks for a design-gate block from this session:
 
 - The design gate records a block when it denies an edit for a reason the agent can resolve.
-- Those reasons are: no design, an audit or advice due, a failed audit, a due reflection, or a chosen redesign.
+- Those reasons are: no design, an audit or advice due, a failed audit, a due reflection, or a due redesign.
 - A stopped audit loop records nothing, because a human must choose.
 - A binding error a human must fix, such as a missing provider token, still records a design-required block.
 - The reminder's pause line bounds that case to one extra turn.
@@ -233,7 +233,7 @@ One typed Redesign or Reflect again also approves posting the result, so the hum
 | PASS or Overrule | The approval ends |
 
 - Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
-- The gate confirms the choice only for the same design URL, in a loop without an automatic Shrink. Otherwise it asks for a fresh draft and claims no approval.
+- The gate cannot tell a typed Redesign from an automatic Shrink or a rebound design, so its message names the URL and claims no approval.
 - The gate message carries this rule; nothing enforces it when an issue is edited.
 - Content must still be public evidence, and any other destination needs its own approval.
 

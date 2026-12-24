@@ -198,28 +198,6 @@ class RecoveryActions(unittest.TestCase):
                 self.assertIsNone(result["recovery_state"])
                 self.assertEqual(result["verdict"], "OVERRIDDEN")
 
-    def test_only_a_recorded_human_redesign_covers_posting(self):
-        def failures(first, second):
-            record = 'da_record({{verdict:"FAIL",findings:["{}"],advisories:[]}}; "issue"; "{}")'
-            return ('include "design-audit"; da_empty("/fixture"; "main") | '
-                    + record.format(first, "one") + " | " + record.format(second, "two"))
-        request = 'da_request("/fixture"; "{}"; "two"; "history")'
-        chosen = failures("critical: F1", "critical: F1") + ' | da_decide("Redesign"; "issue"; "two") | '
-        # An automatic Shrink reaches the same verdict without a human choice.
-        automatic = failures("high: F1", "high: F2") + '''
-          | da_shrink_reserve({task_id:("a"*32),source_sha256:("b"*64),deadline:4102444800}; "original")
-          | da_shrink_finish("a"*32; "b"*64; {removed_scope:["optional"],affected_sections:["Scope"],
-              preserved_requirements:["required"],candidate_sha256:("c"*64),
-              findings:[.recovery_state.shrink.findings[].id]}) | '''
-        for label, expression, covered in (
-                ("chosen design", chosen + request.format("issue"), True),
-                ("another design with the same text", chosen + request.format("other"), False),
-                ("automatic Shrink", automatic + request.format("issue"), False)):
-            with self.subTest(label):
-                result = json.loads(model(expression, None).stdout)
-                self.assertTrue(result["redesign"], "the failed content is still refused")
-                self.assertIs(result.get("redesign_covers_posting"), covered)
-
 
 if __name__ == "__main__":
     unittest.main()
