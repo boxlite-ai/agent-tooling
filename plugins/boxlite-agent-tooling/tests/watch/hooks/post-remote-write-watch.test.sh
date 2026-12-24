@@ -2339,7 +2339,7 @@ fi
 
 echo
 echo "## The long-path fallback keeps the PR it resolved"
-# Size the tooling path so the PR URL lands 1-2 bytes over budget; the PR number then fits.
+# Size the tooling path so the PR URL lands just over budget; the PR number then fits.
 link_tooling() { # path padding
   local parent="$TMP/fallback" left="$1" part
   while (( left > 0 )); do
@@ -2359,7 +2359,8 @@ over_budget_root() { # command, response
   rm "$short"
   # The policy and stream paths both contain the root, so each character costs two bytes.
   padding=$(( (1400 - bytes) / 2 + 2 ))
-  (( padding <= 200 )) || padding=$(( padding - padding / 200 ))
+  # Every 200-character component after the first also brings a slash.
+  padding=$(( padding - (padding - 1) / 201 ))
   link_tooling "$padding"
 }
 is_fallback_context() {  # context
