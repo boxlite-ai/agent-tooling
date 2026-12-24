@@ -130,6 +130,19 @@ Shell owners release locks on EXIT/INT/TERM; SIGKILL may prevent cleanup; no hot
 
 Host parity checks seven version fields. Include the OMP `package.json` in the release search to verify the eighth.
 
+### Try unreleased code live
+
+Run the checkout's hooks in a real session before releasing them.
+
+| Host | Method |
+| --- | --- |
+| Claude Code | `claude --plugin-dir <checkout>/plugins/boxlite-agent-tooling` [replaces the installed copy](https://code.claude.com/docs/en/plugins/loading#name-conflicts) for that session. |
+| Codex | Review `hooks/codex-hooks.json`, replace its root variable with the checkout's plugin path, then pass each event as `-c hooks.<Event>=<TOML>` to `codex exec --ignore-user-config --dangerously-bypass-hook-trust`. |
+
+For example, a changed pull request gate should leave its state file under `.agents/state/` after the session tries to open a pull request. If the file is missing, first check that the hooks loaded.
+
+The Codex method tests hooks, not packaging. Use the **Host packaging** row for that.
+
 Installers never rewrite tracked loaders; a breaking release follows [the upgrade steps](../../../README.md#upgrade-across-a-breaking-release).
 
 Check Claude installation by exact `projectPath`; updating one linked worktree can leave another stale.
