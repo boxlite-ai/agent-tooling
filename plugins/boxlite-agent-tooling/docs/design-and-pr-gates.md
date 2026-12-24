@@ -233,6 +233,7 @@ One typed Redesign or Reflect again also approves posting the result, so the hum
 | PASS or Overrule | The approval ends |
 
 - Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
+- The gate confirms the choice only for the same design URL, in a loop without an automatic Shrink. Otherwise it asks for a fresh draft and claims no approval.
 - The gate message carries this rule; nothing enforces it when an issue is edited.
 - Content must still be public evidence, and any other destination needs its own approval.
 

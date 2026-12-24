@@ -171,6 +171,19 @@ for choice in Redesign Overrule; do
   check "$choice consumes its request" json '.status=="consumed"' "$state"
 done
 
+# Another design with the same text never inherits the approval to post.
+fresh
+prompt "design-decision: $id Redesign Use the selected recovery"
+gate
+original_url="$url"; url="${url%/*}/987654"
+publish "$design"
+(cd "$repo" && bash "$cli" register "$url") >/dev/null
+gate
+check 'a rebound design stays blocked' test "$gate_status" = 2
+check 'a rebound design claims no human choice' test "$(grep -Ec 'The human chose|without asking again' "$scratch/gate-err")" = 0
+check 'a rebound design still needs a fresh draft' grep -q 'already failed' "$scratch/gate-err"
+url="$original_url"
+
 # The second provider read inside decide must not authorize different content.
 fresh
 prompt "design-decision: $id Overrule Accept this exact design"
