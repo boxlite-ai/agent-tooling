@@ -20,9 +20,10 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 | Event | Script | Contract |
 | --- | --- | --- |
-| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. |
+| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. A human prompt ends ordinary-question deadlines. |
 | Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five fields and source read](docs/timed-confirmations.md#research-before-asking). Verify three choices with pros, cons and one recommendation before tool use or at Stop for prose. Claude filters individual question lines. |
-| Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. |
+| Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. A launcher card first ends its ordinary-question deadline. |
+| Human prompt; Claude card `PostToolUse` | `.agents/hooks/ordinary-question.sh` | Called by the prompt and card hooks. A human reply or card answer ends an [ordinary-question deadline](docs/timed-confirmations.md#ordinary-questions); an unanswered card timeout applies it. |
 | Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |

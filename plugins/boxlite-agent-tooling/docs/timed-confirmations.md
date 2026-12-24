@@ -66,6 +66,30 @@ Initial Stop -> check complete tables and question lines -> one correction if ne
 - Matching question marks on individual lines can miss indirect or wrapped requests and flag examples. Claude retains the original transcript and may show it in verbose mode or on hook failure. Codex can show prose before correction.
 - The fixed native auditor control retains its own lifecycle. Research never supplies a reply, restarts a deadline or changes a fallback.
 
+## Ordinary questions
+
+An ordinary decision question that stays unanswered for 300 seconds applies its recommendation. The agent says so, and a later reply can still change it.
+
+For example, the agent reads a source with `question-research.sh --ordinary 'How should we group decisions?' URL` and asks at 10:00. With no reply by 10:05, Stop tells it to apply **One at a time** and announce that.
+
+| Event | Entry | Stop hook |
+| --- | --- | --- |
+| A flagged question passes the check | Added with its own deadline, unless it is already pending or applied | Wait at most 60 seconds, keep working |
+| Human prompt | Pending and applied entries become answered | Normal stop |
+| Stop after a deadline | Applied | Apply those, once, in one instruction |
+
+- Only pairs read with `--ordinary` get entries, so a missed flag waits instead of approving. Fixed approvals and `user-question.sh` asks are never flagged.
+- Entries live in `.agents/state/ordinary-questions.json.<session>`. Commits and branch switches keep them; the timed continuation runs the hold before workflow and verdict checks.
+- Host frames, wakes and the PR-watch heartbeat, which starts with `boxlite-scheduled: pr-watch`, are not human replies. A Codex question reply is.
+
+| Route | Behavior |
+| --- | --- |
+| Plain text; Codex `request_user_input_async` | Entry when the check passes |
+| Claude card in the [launcher](#presentation-and-continuation) | Flagged questions only. An answer or dismissal ends the entry; an unanswered timeout applies it. |
+| Claude card elsewhere; Codex `request_user_input` | Denied, because nothing can end the wait by the deadline |
+
+The launcher timer pauses while the terminal has focus, and screen-reader mode disables it.
+
 ## Timed confirmations
 
 `.agents/lib/user-question.sh` renders and parses questions. Host hooks check the checkout and session. The state machine validates the full request ID under its lock.

@@ -11,8 +11,10 @@ Apply `boxlite-research` before asking. Respect offline instructions and never s
 
 Run the command from this checkout with all remaining ask/URL pairs. Read the results before recommending an option.
 
+Put `--ordinary` before each ordinary decision. After 5 minutes of silence its recommendation applies, even a push or post, so state public text exactly. Never flag fixed approvals: silence never approves them.
+
 ```sh
-{{command}} 'Exact ask?' 'URL'
+{{command}} --ordinary 'Exact ask?' 'URL'
 ```
 
 ### Response
@@ -32,4 +34,4 @@ Recommendation — best option | Why — local fit. | Trade-off — cost | Sourc
 
 ### Missing evidence
 
-State what you could not verify, what remains pending and what can continue. Never infer consent.
+State what you could not verify, what remains pending and what can continue.

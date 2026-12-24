@@ -14,15 +14,26 @@ def proof(question, url):
     return hashlib.sha256((question + "\0" + url).encode()).hexdigest()
 
 
-def read_sources(pairs):
-    if not 2 <= len(pairs) <= 16 or len(pairs) % 2:
-        raise ValueError("expected one to eight QUESTION URL pairs")
+def read_sources(arguments):
+    # --ordinary before a pair opts that question into the silence deadline.
+    pairs, ordinary = [], []
+    while arguments:
+        flagged = arguments[0] == "--ordinary"
+        if flagged:
+            arguments = arguments[1:]
+        if len(arguments) < 2:
+            raise ValueError("expected one to eight [--ordinary] QUESTION URL pairs")
+        pairs.append((arguments[0], arguments[1]))
+        ordinary.append(flagged)
+        arguments = arguments[2:]
+    if not 1 <= len(pairs) <= 8:
+        raise ValueError("expected one to eight [--ordinary] QUESTION URL pairs")
     fetch = runpy.run_path(str(Path(__file__).with_name("design-worker-broker.py")))["public_fetch"]
     curl = shutil.which("curl")
     if not curl:
         raise ValueError("curl is required")
     batch = []
-    for question, url in zip(pairs[::2], pairs[1::2]):
+    for (question, url), flagged in zip(pairs, ordinary):
         if (not question.strip() or len(question.splitlines()) != 1 or question != question.strip()
                 or re.search("[?？]", question[:-1])):
             raise ValueError("use the exact one-line question")
@@ -31,7 +42,7 @@ def read_sources(pairs):
         body = fetch(url, curl)
         if not body.strip() or "\0" in body:
             raise ValueError("empty or binary source")
-        batch.append({"proof": proof(question, url), "url": url, "body": body})
+        batch.append({"proof": proof(question, url), "url": url, "body": body, "ordinary": flagged})
     print(json.dumps(batch))
 
 
@@ -55,7 +66,7 @@ def researched_question(text, reads):
         return None
     link = LINK.fullmatch(source)
     if link and link[1].strip() and proof(question, link[2]) in reads:
-        return recommendation, reason, question
+        return recommendation, reason, question, proof(question, link[2])
     return None
 
 
@@ -114,9 +125,18 @@ def table_choices(lines, recommendation, reason):
             and comparison(rows[2:], recommendation, reason))
 
 
-def check(payload, reads):
+def check(payload, reads, ordinary):
+    """Return (0 pass | 2 research needed | 3 route cannot time out, ordinary entries)."""
     event = payload["hook_event_name"]
     review = json.loads(os.environ.get("QUESTION_REVIEW", "{}"))
+    entries = []
+
+    def flagged(parsed):
+        if parsed[3] in ordinary:
+            entries.append({"question": parsed[2], "recommendation": parsed[0]})
+            return True
+        return False
+
     if event == "PreToolUse":
         tool = payload["tool_name"]
         field = "title" if tool == "request_user_input_async" else "question"
@@ -124,12 +144,22 @@ def check(payload, reads):
         fixed = payload["tool_input"] == review.get(host)
         questions = payload["tool_input"]["questions"]
         if not isinstance(questions, list) or not questions:
-            return False
+            return 2, []
+        parsed_items = []
         for item in questions:
             parsed = researched_question(item[field], reads)
             if not parsed or not (fixed or native_choices(item, field == "title", *parsed[:2])):
-                return False
-        return True
+                return 2, []
+            parsed_items.append(parsed)
+        if fixed:
+            return 0, []
+        # A blocking question must end by the deadline: only launcher cards time out.
+        if tool == "request_user_input":
+            return 3, []
+        marks = [flagged(parsed) for parsed in parsed_items]
+        if tool == "AskUserQuestion" and (os.environ.get("QUESTION_CARD_TIMER") != "1" or not all(marks)):
+            return 3, []
+        return 0, entries
 
     text = payload["delta" if event == "MessageDisplay" else "last_assistant_message"]
     output = []
@@ -139,32 +169,38 @@ def check(payload, reads):
             parsed = researched_question(plain, reads)
             if not parsed:
                 if event == "Stop":
-                    return False
+                    return 2, []
                 line = "[Question withheld pending research.]" + line[len(line.rstrip("\r\n")):]
             elif event == "Stop":
                 fixed = review and plain == review["codex"]["questions"][0]["title"]
                 typed = parsed[2] in os.environ.get("QUESTION_FIXED_ASKS", "").splitlines()
                 if not (fixed or typed or table_choices(output, *parsed[:2])):
-                    return False
+                    return 2, []
+                if not (fixed or typed):
+                    flagged(parsed)
         output.append(line)
     replacement = "".join(output)
     if replacement != text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "displayContent": replacement}}))
-    return True
+    return 0, entries if event == "Stop" else []
 
 
 def current_reads(epoch):
+    """Return (reads, ordinary) proofs from this prompt's receipt."""
     try:
         receipt = json.loads(os.environ.get("QUESTION_RECEIPT", "{}"))
     except (ValueError, RecursionError):
-        return []
+        return [], []
     if not isinstance(receipt, dict) or not epoch or receipt.get("epoch") != epoch:
-        return []
+        return [], []
     reads = receipt.get("reads")
     if (not isinstance(reads, list) or not 1 <= len(reads) <= 8
             or not all(isinstance(item, str) and re.fullmatch("[a-f0-9]{64}", item) for item in reads)):
-        return []
-    return reads
+        return [], []
+    ordinary = receipt.get("ordinary", [])
+    if not isinstance(ordinary, list) or not all(item in reads for item in ordinary):
+        return [], []
+    return reads, ordinary
 
 
 if __name__ == "__main__":
@@ -172,8 +208,11 @@ if __name__ == "__main__":
         if sys.argv[1] == "read":
             read_sources(sys.argv[2:])
         else:
-            if not check(json.load(sys.stdin), current_reads(sys.argv[2])):
-                sys.exit(2)
+            status, entries = check(json.load(sys.stdin), *current_reads(sys.argv[2]))
+            if status == 0 and entries and os.environ.get("QUESTION_ORDINARY_OUT"):
+                Path(os.environ["QUESTION_ORDINARY_OUT"]).write_text(json.dumps(entries))
+            if status:
+                sys.exit(status)
     except (AttributeError, KeyError, TypeError, ValueError, OSError, queue.Empty, RecursionError) as error:
         if sys.argv[1] == "read":
             print("question-research: public read failed:", error, file=sys.stderr)

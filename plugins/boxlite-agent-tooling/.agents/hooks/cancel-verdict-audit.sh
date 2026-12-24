@@ -54,6 +54,9 @@ if ! repo_root="$(git -C "$project_dir" rev-parse --show-toplevel 2>/dev/null)";
 fi
 project_dir="$(cd "$repo_root" && pwd -P)"
 tooling_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# A human reply ends ordinary-question deadlines; the helper skips host frames itself.
+bash "$tooling_root/.agents/hooks/ordinary-question.sh" <<<"$raw_payload" >/dev/null ||
+  printf 'cancel-verdict-audit.sh: ordinary question deadlines unavailable.\n' >&2
 audit_state_lib="$tooling_root/.agents/lib/verdict-audit-state.sh"
 if [[ ! -r "$audit_state_lib" ]]; then
   printf 'cancel-verdict-audit.sh: missing %s — cannot scope audit state.\n' \

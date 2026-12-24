@@ -4,13 +4,18 @@
 # shellcheck source-path=SCRIPTDIR
 
 timed_user_prompt() { # operation state-path spec-or-request-id [response [review-tool-id]]
+  timed_user_prompt_locked "$2" _timed_user_prompt_transition "$@"
+}
+
+timed_user_prompt_locked() { # state-path transition [arguments] -> transition output under the path lock
   local directory library
-  directory="$(dirname "$2")"
+  directory="$(dirname "$1")"
   [[ -d "$directory" && ! -L "$directory" ]] || return 2
+  [[ "$2" == _timed_user_prompt_transition || "$2" == _ordinary_question_transition ]] || return 2
   library="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || return 2
   # Serialize the read/transition/write, including competing expiry and response.
   perl -MFcntl=:DEFAULT,:flock -e '
-    my ($library, $path, @args) = @ARGV;
+    my ($library, $path, $transition, @args) = @ARGV;
     my $child = 0;
     $SIG{ALRM} = sub { if ($child) { kill "KILL", -$child; kill "KILL", $child; waitpid($child, 0) } exit 2 };
     alarm 5;
@@ -28,15 +33,17 @@ timed_user_prompt() { # operation state-path spec-or-request-id [response [revie
       setpgrp(0, 0) or exit 2;
       exec "/bin/bash", "-c", q{
         source "$1/verdict-audit-state.sh" && source "$1/timed-user-prompt.sh" || exit 2
-        shift
-        _timed_user_prompt_transition "$@"
-      }, "timed-user-prompt", $library, @args;
+        if [[ "$2" == _ordinary_question_transition ]]; then source "$1/ordinary-question.sh" || exit 2; fi
+        transition="$2"
+        shift 2
+        "$transition" "$@"
+      }, "timed-user-prompt", $library, $transition, @args;
       exit 2;
     }
     waitpid($child, 0) == $child or exit 2;
     my $status = $?; alarm 0;
     exit($status & 127 ? 2 : $status >> 8);
-  ' "$library" "$2" "$@"
+  ' "$library" "$1" "$2" "${@:3}"
 }
 
 timed_user_prompt_read() { # path -> current-format JSON, without changing state
