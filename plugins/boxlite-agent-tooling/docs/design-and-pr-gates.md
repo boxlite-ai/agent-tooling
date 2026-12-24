@@ -160,8 +160,8 @@ The rule is guidance, not a gate. Gates that ask for a human choice keep their p
 It first checks for a design-gate block from this session:
 
 - The design gate records a block when it denies an edit for a reason the agent can resolve.
-- Those reasons are: no design, an audit or advice due, a failed audit, or a due reflection.
-- A stopped audit loop or a redesign awaiting approval records nothing, because a human must choose.
+- Those reasons are: no design, an audit or advice due, a failed audit, a due reflection, or a due redesign.
+- A stopped audit loop records nothing, because a human must choose.
 - A binding error a human must fix, such as a missing provider token, still records a design-required block.
 - The reminder's pause line bounds that case to one extra turn.
 - At Stop, the record is deleted; on the same branch without a passed design, the turn continues once toward an audited design.
@@ -215,12 +215,27 @@ A design finding repeats when its exact line returns; a history gate counts any 
 | Eligible stalled high-only FAIL with an unused referee | Reserve one fresh referee; ordinary audit authority remains required. |
 | Eligible churning high-only FAIL with an unused Shrink | Reserve a smaller local draft; approved publication and complete ordinary review remain required. |
 | Non-converging FAIL without automatic recovery, eighth FAIL, or FAIL after reflection choice | Stop as INCOMPLETE and ask for a human decision. |
-| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. |
-| Reflect again | Require reflection, then permit one more audit. |
+| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. Covers [posting it](#posting-after-a-design-decision). |
+| Reflect again | Require reflection, then permit one more audit. Covers [posting the revision](#posting-after-a-design-decision). |
 | Overrule | Record `OVERRIDDEN`; retained `overruled:` findings are not re-raised. |
 | No answer after five minutes | Keep edits blocked. |
 
 The prompt hook records the human's first-line `design-decision: <request-id> <choice> <reason>` after checking the current request.
+
+#### Posting after a design decision
+
+One typed Redesign or Reflect again also approves posting the result, so the human decides once.
+
+| State | Posting to that design URL |
+| --- | --- |
+| Choice applied, loop open | Allowed for the draft and its audit revisions |
+| Loop stops again, or no answer | Wait for a new typed choice |
+| PASS or Overrule | The approval ends |
+
+- Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
+- The gate cannot tell a typed Redesign from an automatic Shrink or a rebound design, so its message names the URL and claims no approval.
+- The gate message carries this rule; nothing enforces it when an issue is edited.
+- Content must still be public evidence, and any other destination needs its own approval.
 
 Neither design agent has a force-pass card; they gate edits, not turn completion or commits.
 

@@ -141,6 +141,9 @@ cp "$foreign_state" "$state"
 unchanged 'request belonging to another repository is rejected' "$valid"
 cp "$scratch/own-request" "$state"
 
+check 'Redesign states that it posts' grep -Eq 'Redesign <reason>. — .*post it to this design' "$scratch/gate-err"
+check 'Reflect again states that it posts' grep -Eq 'Reflect again <reason>. — .*post the revision to this design' "$scratch/gate-err"
+
 old_id="$id"; old_reply="$answer"
 publish "$design"$'\n\nChanged scope.'
 gate
@@ -158,13 +161,27 @@ for choice in Redesign Overrule; do
   prompt "design-decision: $id $choice Use the selected recovery"
   gate
   if [[ "$choice" == Redesign ]]; then
-    check 'Redesign requires fresh content' grep -q 'The human chose Redesign' "$scratch/gate-err"
+    check 'Redesign requires fresh content' grep -q 'This content already failed its audit' "$scratch/gate-err"
+    check 'Redesign names its only destination' grep -Fq "$(jq -r .url "$audit")" "$scratch/gate-err"
+    check 'Redesign asks for no second approval' test "$(grep -Eic 'do you approve|ask once' "$scratch/gate-err")" = 0
   else
     check 'Overrule permits the edit' test "$gate_status" = 0
     check 'Overrule is OVERRIDDEN, never PASS' json '.verdict=="OVERRIDDEN"' "$audit"
   fi
   check "$choice consumes its request" json '.status=="consumed"' "$state"
 done
+
+# Another design with the same text never inherits the approval to post.
+fresh
+prompt "design-decision: $id Redesign Use the selected recovery"
+gate
+original_url="$url"; url="${url%/*}/987654"
+publish "$design"
+(cd "$repo" && bash "$cli" register "$url") >/dev/null
+gate
+check 'a rebound design stays blocked' test "$gate_status" = 2
+check 'a rebound design needs its own Redesign' grep -qF "only if the human typed Redesign for $url;" "$scratch/gate-err"
+url="$original_url"
 
 # The second provider read inside decide must not authorize different content.
 fresh

@@ -60,8 +60,7 @@ for name in "${names[@]}"; do
       case "$(jq -r .spec.fallback <<<"$request")" in
         split) reason="$(user_question render "$plugin" questions/timed-continue-expired-size)" || exit 2 ;;
         keep-blocked)
-          approval="$(user_question redesign-approval "$plugin")" || exit 2
-          reason="$(user_question render "$plugin" questions/timed-continue-expired-design "approval=$approval")" || exit 2 ;;
+          reason="$(user_question render "$plugin" design/audit-expired)" || exit 2 ;;
         reflect-again) reason="$(user_question render "$plugin" questions/timed-continue-expired-git-audit)" || exit 2 ;;
         *) reason="$(user_question render "$plugin" questions/timed-continue-expired-review)" || exit 2 ;;
       esac

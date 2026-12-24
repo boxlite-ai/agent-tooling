@@ -71,11 +71,11 @@ mv "$scratch/expired" "$state"
 out="$(stop)"
 jq -e '.decision=="block" and (.reason|contains("edits stay blocked") and contains("Silence never overrules"))' <<<"$out" >/dev/null \
   || { printf 'FAIL: a design-decision timeout must keep edits blocked: %s\n' "$out" >&2; exit 1; }
-# Redesign approval asks once and never waits: the draft stays unposted until approved.
-jq -e '.reason | contains("Ask once in plain text") and contains("Approve the exact redesign text")
-  and contains("Do not wait for a reply") and contains("Keep the draft unposted")
+# Expiry asks nothing new: the draft stays unposted until a typed choice.
+jq -e '.reason | (contains("Do you approve") | not) and contains("original request ID still counts")
+  and contains("Keep the draft unposted")
   and contains("Silence never overrules or approves")' <<<"$out" >/dev/null \
-  || { printf 'FAIL: redesign approval must ask once, not wait, and keep the draft unposted: %s\n' "$out" >&2; exit 1; }
+  || { printf 'FAIL: an expired design decision must ask nothing new and keep the draft unposted: %s\n' "$out" >&2; exit 1; }
 [[ -z "$(stop)" ]]
 jq '.version=1 | .deadline=.created_at+180' "$state" > "$scratch/unsupported"
 cp "$scratch/unsupported" "$state"

@@ -381,11 +381,12 @@ printf '%s\n' "$started" > "$DESIGN_TEST_CLOCK"
 expect_denial 'critical findings stop the loop' codex 'INCOMPLETE'
 printf '%s\n' "$(( started + 301 ))" > "$DESIGN_TEST_CLOCK"
 expect_denial 'an unanswered stop keeps edits blocked' codex 'edits stay blocked'
+expect_denial 'an unanswered stop still lists the findings' codex 'Open findings:'
 check Write 'edit source' deny
 decision_id="$(jq -er .id "$decision_state")"
-said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'recorded "'
-expect_denial 'Redesign asks for a fresh draft' codex 'The human chose Redesign'
-probe_block 'a redesign awaiting approval records no block' none
+said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'retry the blocked edit before posting'
+expect_denial 'Redesign asks for a fresh draft' codex 'This content already failed its audit'
+probe_block 'a due redesign records a redesign-due block' redesign-due
 unset DESIGN_TEST_CLOCK
 said 'the prompt hook routes typed decisions' "$(cat "$plugin/.agents/hooks/cancel-verdict-audit.sh")" 'design-decision-prompt.sh'
 publish "$design"; record_on "$design" '[]'

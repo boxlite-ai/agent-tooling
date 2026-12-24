@@ -130,7 +130,7 @@ Scope:
 - Public artifacts and other delegates need public evidence or disclosure approval for the exact content and destination.
 - This covers private messages, memory citations, local paths, internal context, and paraphrases.
 - Omit uncertain material.
-- Edits invalidate approval; task authorization and hook passes grant none.
+- Edits invalidate approval, except revisions a typed gate choice covers as its message states; task authorization and hook passes grant none.
 - Exception: ledger issues the post-push hook files in the audited repository need no per-post approval; the hook posts only privacy-scanned text linking pushed code.
 
 ### Communication
