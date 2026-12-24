@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR
-# Stop-hook continuation. Waits and splitting remain agent actions; deadlines are code.
+# Stop-hook continuation. Waits remain agent actions; deadlines are code.
 set -euo pipefail
 plugin="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 for dependency in git jq perl date; do command -v "$dependency" >/dev/null || exit 2; done
@@ -12,7 +12,7 @@ source "$plugin/.agents/lib/timed-user-prompt.sh"
 source "$plugin/.agents/lib/user-question.sh"
 payload="$(cat)"
 repo="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
-names=(pr-size-request pr-review-request design-decision-request)
+names=(pr-review-request design-decision-request)
 scope="$(verdict_audit_scope_from_hook_payload "$payload" "$repo" 2>/dev/null)" || scope=""
 names+=("commit-audit-decision-request-$scope" "push-audit-decision-request-$scope")
 present=false
@@ -48,17 +48,11 @@ for name in "${names[@]}"; do
         "name=${name%-request}" "instruction=$reason")" || exit 2 ;;
     declined)
       [[ "$(jq -r .fallback_delivered <<<"$request")" == false ]] || continue
-      if [[ "$name" == pr-review-request ]]; then
-        reason="$(user_question render "$plugin" questions/pr-review-declined)" || exit 2
-      else
-        reason="$(user_question render "$plugin" pr/pr-size-declined \
-          "request_id=$id" "state=$path" "tooling=$plugin")" || exit 2
-      fi
+      reason="$(user_question render "$plugin" questions/pr-review-declined)" || exit 2
       timed_user_prompt fallback "$path" "$id" >/dev/null || exit 2 ;;
     expired)
       [[ "$(jq -r .fallback_delivered <<<"$request")" == false ]] || continue
       case "$(jq -r .spec.fallback <<<"$request")" in
-        split) reason="$(user_question render "$plugin" questions/timed-continue-expired-size)" || exit 2 ;;
         keep-blocked)
           reason="$(user_question render "$plugin" design/audit-expired)" || exit 2 ;;
         reflect-again) reason="$(user_question render "$plugin" questions/timed-continue-expired-git-audit)" || exit 2 ;;

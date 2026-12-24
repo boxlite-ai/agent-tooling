@@ -176,7 +176,7 @@ status=0
 result="$(FILE_PR_STDOUT="$pr_url" FILE_PR_EXIT=17 launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE" 2>&1)" || status=$?
 [[ "$status" == 17 && "$result" == "$pr_url" ]]
 
-FILE_PR_LINES=401 reject 'Bypass limit' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
+FILE_PR_LINES=401 reject 'PR size: 401' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE"
 reject 'title must' launch create --title 'Bad title' --body-file "$FILE_PR_SOURCE"
 reject 'Supply one PR body' launch create --draft --title "$title" --body-file "$FILE_PR_SOURCE" \
   --body "$(< "$FILE_PR_SOURCE")"

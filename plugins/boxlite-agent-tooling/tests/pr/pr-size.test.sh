@@ -78,9 +78,8 @@ done
 context_command="env -C '$target_root' $plain_context_command"
 export SIZE_TEST_LINES=401
 out="$(context_hook '{}')"
-[[ "$out" == *'Bypass limit'* && "$out" == *'Split PR'* ]]
-[[ "$(jq -r .spec.binding.root .agents/state/pr-size-request.json)" == "$target_root" ]]
-rm .agents/state/pr-size-request.json
+[[ "$out" == *'PR size: 401 added code lines'* && -f .agents/state/pr-size-shown.json ]]
+rm .agents/state/pr-size-shown.json
 context_command="env -C '$target_root' gh pr ready"
 export SIZE_TEST_LINES=400
 out="$(context_hook '{}')"
@@ -102,12 +101,11 @@ context="$(jq -nc --arg root "$target_root" --arg other "$scratch/other" \
   '{cwd:$other,tool_input:{workdir:$root,cwd:$other}}')"
 export SIZE_TEST_LINES=401
 out="$(context_hook "$context")"
-[[ "$out" == *'Bypass limit'* && "$out" == *'Split PR'* ]] || {
+[[ "$out" == *'PR size: 401 added code lines'* ]] || {
   printf 'FAIL: the target checkout escaped size enforcement\n%s\n' "$out" >&2; exit 1;
 }
-[[ "$(jq -r .spec.binding.root .agents/state/pr-size-request.json)" == "$target_root" ]]
-[[ ! -e "$scratch/other/.agents/state/pr-size-request.json" ]]
-rm .agents/state/pr-size-request.json
+[[ -f .agents/state/pr-size-shown.json && ! -e "$scratch/other/.agents/state/pr-size-shown.json" ]]
+rm .agents/state/pr-size-shown.json
 export SIZE_TEST_LINES=400
 context_command='gh pr ready'
 out="$(context_hook "$context")"
@@ -150,13 +148,14 @@ Retry failed calls once. https://github.com/example/repo/issues/123"' ;;
       edit) command='gh pr edit --add-label documentation' ;;
       ready) command='gh pr ready' ;;
     esac
+    rm -f "$scratch/repo/.agents/state/pr-size-shown.json"
     out="$(call_hook "$command")"
     if { [[ "$expected" == unknown && "$out" == *'Cannot determine the exact PR size'* ]]; } \
-      || { [[ "$expected" != unknown && "$expected" -gt 400 && "$out" == *'Bypass limit'* && "$out" == *'Split PR'* ]] \
-        && [[ "$(jq -r .spec.binding.lines "$scratch/repo/.agents/state/pr-size-request.json")" == "$expected" ]]; } \
+      || { [[ "$expected" != unknown && "$expected" -gt 400 && "$out" == *"PR size: $expected added code lines"* ]] \
+        && [[ "$(jq -r .lines "$scratch/repo/.agents/state/pr-size-shown.json")" == "$expected" ]]; } \
       || { [[ "$expected" != unknown && "$expected" -le 400 ]] \
         && { [[ "$operation" == create && -z "$out" ]] \
-          || [[ "$operation" != create && "$out" == *'Reviewed, proceed'* && "$out" != *'Bypass limit'* ]]; }; }; then
+          || [[ "$operation" != create && "$out" == *'Reviewed, proceed'* && "$out" != *'PR size:'* ]]; }; }; then
       printf 'PASS: %s / %s\n' "$label" "$operation"
     else
       printf 'FAIL: %s / %s: expected code size %s\n%s\n' "$label" "$operation" "$expected" "$out" >&2
@@ -206,159 +205,66 @@ check_code_size 'possibly truncated files fail closed' \
   '[range(300) | {filename:("doc-"+tostring+".md"),additions:1,deletions:0}]' unknown
 unset SIZE_TEST_FILES
 [[ "$code_failures" == 0 ]] || exit 1
-rm -f "$scratch/repo/.agents/state/pr-size-request.json" "$scratch/repo/.agents/state/pr-review-request.json"
+rm -f "$scratch/repo/.agents/state/pr-size-shown.json" "$scratch/repo/.agents/state/pr-review-request.json"
 long_body="$(printf '## TL;DR\n\nFixture change.\n\n## How it works\n\n'; printf 'word %.0s' {1..81})"
 out="$(call_hook "gh pr create --title 'feat: validate text first' --body '$long_body'")"
 [[ "$out" == *'A sentence has 81 words'* && "$out" != *'401'* \
-   && ! -e "$scratch/repo/.agents/state/pr-size-request.json" ]] \
+   && ! -e "$scratch/repo/.agents/state/pr-size-shown.json" ]] \
   || { printf 'FAIL: size lookup preceded invalid-body rejection\n%s\n' "$out" >&2; exit 1; }
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
+create="$plain_context_command"
+state="$scratch/repo/.agents/state/pr-size-shown.json"
+fail() { printf 'FAIL: %s\n%s\n' "$1" "${out:-}" >&2; exit 1; }
+refused() { # label, text the refusal must contain
+  out="$(call_hook "$create")"
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out")" == deny && "$out" == *"$2"* ]] || fail "$1"
+}
+allowed() { out="$(call_hook "$create")"; [[ -z "$out" ]] || fail "$1"; }
 
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out")" == deny ]] \
-  || { printf 'FAIL: 401-line draft creation was allowed\n' >&2; exit 1; }
-[[ "$out" == *401* ]] || { printf 'FAIL: denial did not report measured size\n' >&2; exit 1; }
-[[ "$out" == *'one tracking issue'* && "$out" == *'checklist'* ]] \
-  || { printf 'FAIL: size exception prompt must default to one tracking issue with a checklist\n' >&2; exit 1; }
+refused '401 lines must pause a draft' 'PR size: 401 added code lines'
+for rule in 'You decide' 'keep it whole' 'split-pr-tracking-issue.md' 'Do not wait' 'Should this PR stay whole or be split?'; do
+  [[ "$out" == *"$rule"* ]] || fail "the refusal omits: $rule"
+done
+[[ "$out" != *Deadline* && "$out" != *'timed-user-prompt'* ]] || fail 'the size choice must not start a timer'
+[[ -z "$(printf '%s' '{"session_id":"test"}' | bash "$plugin/scripts/continue-timed-prompts.sh")" ]] \
+  || fail 'the size choice must not continue the turn at Stop'
+allowed 'repeating the command must keep the PR whole'
 export SIZE_TEST_LINES=400
-[[ -z "$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
+allowed '400 lines must pass'
 
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')" ]] \
-  || { printf 'FAIL: 400-line draft creation was denied\n' >&2; exit 1; }
-printf 'pr-size: draft boundary passed\n'
-
+# The choice carries over to the created PR; human review stays separate.
 export SIZE_TEST_LINES=401
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-state="$scratch/repo/.agents/state/pr-size-request.json"
-id="$(jq -r .id "$state")"
-deadline="$(jq -r .deadline "$state")"
-record_size() {
-  bash -c '
-    source "$1/.agents/lib/timed-user-prompt.sh"
-    timed_user_prompt prompt-reply "$2" "$3" "pr-size-exception: $3 $4"
-  ' fixture "$plugin" "$state" "$1" "$2"
-}
-record_size "$id" 'Split PR' >/dev/null
-out="$(call_hook "$plain_context_command")"
-[[ "$out" == *'chose Split PR'* && "$(jq -r .id "$state")" == "$id" ]]
-renewed="$(bash "$plugin/scripts/timed-user-prompt.sh" renew "$state" "$id" 'Ask whether to bypass again.')"
-id="$(jq -r .id <<<"$renewed")"
-deadline="$(jq -r .deadline <<<"$renewed")"
-reason='Bypass limit'
-record_size "$id" "$reason" >/dev/null
-[[ -z "$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')" ]]
-[[ "$(jq -r .deadline "$state")" == "$deadline" ]]
 out="$(call_hook 'gh pr ready')"
-[[ "$out" == *'Bypass limit'* && "$(jq -r .id "$state")" != "$id" ]]
-record_size "$(jq -r .id "$state")" 'Bypass limit' >/dev/null
-out="$(call_hook 'gh pr ready')"
-[[ "$out" == *'Reviewed, proceed'* && "$out" != *'Bypass limit'* ]] || {
-  printf 'FAIL: size bypass did not preserve the separate review gate\n' >&2; exit 1;
-}
+[[ "$out" == *'Reviewed, proceed'* && "$out" != *'PR size:'* ]] || fail 'the size choice must not replace review'
+base="$SIZE_TEST_BASE"
 export SIZE_TEST_BASE=1111111111111111111111111111111111111111
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
+allowed 'base movement must keep the choice'
+export SIZE_TEST_BASE="$base" SIZE_TEST_LINES=402
+refused 'a changed size must pause again' 'PR size: 402 added code lines'
+allowed 'the new size pauses once'
+printf 'pr-size: agent choice passed\n'
 
-Fixture change.
+# A damaged record pauses again; a record or prompt that cannot be produced never passes.
+printf '{not json\n' > "$state"
+refused 'a damaged record must pause again' 'PR size: 402'
+allowed 'the replaced record must pass'
+rm "$state"; mkdir "$state"
+refused 'an unwritable record must refuse' 'Cannot record the PR size'
+refused 'an unwritable record must keep refusing' 'Cannot record the PR size'
+rmdir "$state"
+mkdir "$scratch/incomplete"
+cp -R "$plugin/.agents" "$plugin/scripts" "$scratch/incomplete/"
+rm "$scratch/incomplete/.agents/prompts/pr/pr-size-choice.md"
+for attempt in 1 2; do
+  out="$(jq -nc --arg command "$create" '{tool_input:{command:$command}}' \
+    | bash "$scratch/incomplete/.agents/hooks/preflight-pr-review.sh" 2>/dev/null)" || true
+  [[ "$out" == *'PR size check failed'* && ! -e "$state" ]] || fail "attempt $attempt passed without the size rules"
+done
 
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == deny ]]
-[[ "$(jq -r .id "$state")" != "$id" ]]
-id="$(jq -r .id "$state")"
-jq '.created_at -= 301 | .deadline -= 301' "$state" > "$scratch/expired"
-mv "$scratch/expired" "$state"
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$out" == *'deadline expired'* && "$out" == *'split'* ]]
-[[ "$out" == *'one tracking issue'* && "$out" == *'checklist'* ]] \
-  || { printf 'FAIL: expired size denial must default to one tracking issue with a checklist\n' >&2; exit 1; }
-if record_size "$id" "$reason" 2>/dev/null; then
-  printf 'FAIL: a late exception was accepted\n' >&2; exit 1
-fi
-[[ "$(jq -r .id "$state")" == "$id" ]]
-[[ "$out" == *'Only a new explicit human instruction'* && "$out" == *'timed-user-prompt.sh renew'* ]]
-renewed="$(bash "$plugin/scripts/timed-user-prompt.sh" renew "$state" "$id" 'Please request the size exception again.')"
-next_id="$(jq -r .id <<<"$renewed")"
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == deny ]]
-[[ "$out" == *"$next_id"* && "$next_id" != "$id" ]]
-if record_size "$id" "$reason" 2>/dev/null; then
-  printf 'FAIL: superseded exception was accepted after renewal\n' >&2; exit 1
-fi
-record_size "$next_id" "$reason" >/dev/null
-[[ -z "$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')" ]]
-export SIZE_TEST_LINES=402
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == deny ]]
-[[ "$(jq -r .id "$state")" != "$next_id" ]]
 export SIZE_TEST_LINES=400
-out="$(GH_REPO=other/repo call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
+out="$(GH_REPO=other/repo call_hook "$create")"
 [[ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == deny ]]
-out="$(call_hook 'gh pr create --draft --head other-branch --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
+out="$(call_hook "${create/--draft/--draft --head other-branch}")"
 [[ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == deny ]]
 export SIZE_TEST_HEAD=2222222222222222222222222222222222222222
-out="$(call_hook 'gh pr create --draft --title wip --body "## TL;DR
-
-Fixture change.
-
-## How it works
-
-Retry failed calls once. https://github.com/example/repo/issues/123"')"
-[[ "$out" == *'Cannot determine the exact PR size'* ]]
-printf 'pr-size: exception binding, timeout, late reply, and target checks passed\n'
+refused 'a moved head must refuse' 'Cannot determine the exact PR size'
+printf 'pr-size: record failures and target checks passed\n'

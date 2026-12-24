@@ -27,27 +27,22 @@ submit() {
 request() {
   jq -nc --arg prefix "$2" --arg fallback "$3" --arg repo "$PWD" --arg head "${4:-$head}" '
     {prefix:$prefix,fallback:$fallback,
-     binding:{repo:$repo,root:$repo,branch:"fixture",head:$head,session:"operator"}}' \
+     binding:{repo:$repo,branch:"fixture",head:$head,session:"operator"}}' \
     | bash "$cli" request "$1" "$(cat)" | jq -er .id
 }
 pending() { jq -e '.status=="pending" and .response==""' "$1" >/dev/null; }
-size="$state/pr-size-request.json"
 review="$state/pr-review-request.json"
 marker="$state/pr-reviewed.json"
 for host in codex claude; do
-  rm -f "$size" "$review"
+  rm -f "$review"
   printf '1000\n' > "$PR_REPLY_CLOCK"
-  size_id="$(request "$size" 'pr-size-exception:' split)"
   review_id="$(request "$review" 'pr-review:' keep-draft)"
-  size_reply="pr-size-exception: $size_id Bypass limit"
   review_reply="Reviewed, proceed [${review_id:0:12}]"
   submit "reviewed: $review_id Keep draft"
   if ! pending "$review"; then
     printf 'FAIL: old free text granted approval for Keep draft\n' >&2
     exit 1
   fi
-  submit 'Bypass limit'
-  submit "$size_reply" wrong-session
   submit "$review_reply" wrong-session
   submit "Reviewed, proceed"
   submit "$review_reply"$'\nextra'
@@ -57,15 +52,10 @@ for host in codex claude; do
     printf 'FAIL: an unbound review reply authorized the current request\n' >&2
     exit 1
   fi
-  submit 'pr-size-exception: 00000000000000000000000000000000 Bypass limit'
   submit 'reviewed: 00000000000000000000000000000000 verified another request'
-  submit "$(printf '%s\nextra' "$size_reply")"
-  pending "$size"
   pending "$review"
 
   printf '1299\n' > "$PR_REPLY_CLOCK"
-  submit "$size_reply"
-  jq -e --arg reply "$size_reply" '.status=="accepted" and .response==$reply and .deadline==1300' "$size" >/dev/null
   submit "$review_reply"
   jq -e --arg reply "Reviewed, proceed" '.status=="accepted" and .response==$reply and .accepted_at==1299' "$review" >/dev/null
   [[ ! -e "$marker" ]]
@@ -156,29 +146,22 @@ if native "$post"; then printf 'FAIL: replayed Claude approval\n' >&2; exit 1; f
 unset BOXLITE_CLAUDE_LOCAL_TIMED_PROMPTS CLAUDE_AFK_TIMEOUT_MS
 
 # A changed HEAD and a reply at the deadline grant nothing.
-rm -f "$size" "$review"
+rm -f "$review"
 printf '1500\n' > "$PR_REPLY_CLOCK"
-size_id="$(request "$size" 'pr-size-exception:' split)"
 review_id="$(request "$review" 'pr-review:' keep-draft 0000000000000000000000000000000000000000)"
 submit "Reviewed, proceed [${review_id:0:12}]"
 pending "$review"
 rm -f "$review"
 review_id="$(request "$review" 'pr-review:' keep-draft)"
 printf '1800\n' > "$PR_REPLY_CLOCK"
-submit "pr-size-exception: $size_id Bypass limit"
 submit "Reviewed, proceed [${review_id:0:12}]"
-jq -se 'all(.[]; .response=="")' "$size" "$review" >/dev/null
+jq -e '.response==""' "$review" >/dev/null
 
-rm -f "$size"
 printf '1900\n' > "$PR_REPLY_CLOCK"
-size_id="$(request "$size" 'pr-size-exception:' split)"
-submit "pr-size-exception: $size_id Split PR"
-jq -e '.status=="declined"' "$size" >/dev/null
-
 # Replacing an unsupported record never starts another request or relays its response.
 jq '.version=1 | del(.accepted_at) | .question_tool_id=""' "$review" > "$scratch/legacy"
 cp "$scratch/legacy" "$review"
 submit "Reviewed, proceed [${review_id:0:12}]"
 grep -Fq "unsupported request at $review" "$scratch/reply"
 cmp "$scratch/legacy" "$review"
-printf 'PR replies: host routing, binding, deadlines, split, and unsupported state passed\n'
+printf 'PR replies: host routing, binding, deadlines, and unsupported state passed\n'

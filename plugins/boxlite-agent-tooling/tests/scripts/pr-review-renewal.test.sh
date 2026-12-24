@@ -42,7 +42,7 @@ for host in claude codex; do
   printf '1000\n' > "$PR_RENEWAL_CLOCK"
   spec="$(jq -nc --arg root "$PWD" --arg head "$(git rev-parse HEAD)" \
     '{prefix:"pr-review:",fallback:"keep-draft",
-      binding:{root:$root,branch:"fixture",head:$head,session:"operator"}}')"
+      binding:{repo:$root,branch:"fixture",head:$head,session:"operator"}}')"
   original="$(run request "$state" "$spec")"
   old_id="$(jq -r .id <<<"$original")"
   reject renew "$state" "$old_id" "$instruction"

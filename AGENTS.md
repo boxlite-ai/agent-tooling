@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=9bc6ede045ba-dirty sha256=c790f1b13ef9 -->
+<!-- agent-tooling:guidance:begin rev=a3db0755a262-dirty sha256=9734b13cebfa -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -74,7 +74,7 @@ A passed stage starts the next one; never ask whether to continue.
 
 Pause only when:
 
-- A gate asks for a human choice: PR size above 400, a stopped audit loop, or an API compatibility decision.
+- A gate asks for a human choice: a stopped audit loop or an API compatibility decision.
 - A recorded advice item would change the design's approach or scope.
 - The next action is destructive or cannot be undone.
 - The request cannot answer a requirement that changes the result.
@@ -110,15 +110,14 @@ Apply the `boxlite-design-doc` skill before implementation.
 
 | Case | Rule |
 | --- | --- |
-| Target | Prefer 100–200 added code lines; 400 is a bypassable guideline, including drafts |
+| Target | Prefer 100–200 added code lines; 400 is a guideline, including drafts |
 | Measure | Estimate before coding; measure against the intended base before every PR creation/update |
 | Count | Source, scripts, configuration, generated code, and unfamiliar files |
 | Exclude | `*.spec.ts`, `*_test.go`, `tests` directories, recognized documentation, data/assets, and lockfiles |
-| Above 400 | Ask the user to choose **Bypass limit** or **Split PR**; never infer a choice |
-| Bypass | Needs no written justification and applies only to the current diff; diff changes require a new decision |
+| Above 400 | Decide yourself by the size gate's rules: keep the PR whole or split it; an explicit user instruction wins |
+| Keep whole | Retry the same command; for a new PR, first state the reason in its description |
 | Split | Tested PRs under one tracking issue, native GitHub stacks for dependencies; follow the installed plugin's `.agents/prompts/pr/split-pr-tracking-issue.md` |
-| Choice window | Allow **5 minutes**; silence defaults to splitting; follow the installed plugin's `.agents/prompts/pr/pr-size-exception.md` and `.agents/prompts/pr/pr-size-expired.md` |
-| Reconsider | A split choice or expired request, only after explicit human instruction |
+| Cannot decide | Ask once only when instructions conflict or a missing requirement decides it; keep the PR whole as a draft without waiting |
 
 ### Test
 

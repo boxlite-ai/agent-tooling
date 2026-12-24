@@ -515,9 +515,18 @@ Use a direct launcher call with the host's session environment. Direct `gh` comm
 | Edit/ready | Resolve PR refs, repository, number, body; omitted selectors preserve gh branch tracking. |
 | Unsupported | Duplicate/dynamic targets, URL selectors, base-changing edits, environment overrides. |
 
-Size/review authority binds host, repository, refs, commits, PR identity, and session where applicable; targets recheck before publication.
+Review authority binds host, repository, refs, commits, PR identity, and session; targets recheck before publication.
 
-For example, 612 code additions trigger **Bypass limit** or **Split PR**. A bypass binds that diff without requiring justification.
+### Choice above 400 lines
+
+The gate refuses the first attempt at each measured size and gives the agent the rules in [pr-size-choice.md](../.agents/prompts/pr/pr-size-choice.md). Repeating the command keeps the pull request whole.
+
+For example, a new pull request adds 612 code lines for one feature that cannot be tested in parts. The agent records that reason in the description and repeats the command, which passes the size check.
+
+- **Person:** the agent asks once only when instructions conflict or a missing requirement decides the outcome. It keeps the draft whole without waiting.
+- **New pause:** a different line count, host, repository, base branch, head owner or head branch pauses again. A moved base commit or a newly created pull request does not.
+- **Record:** `.agents/state/pr-size-shown.json` holds the last size shown. Later sessions in the same checkout share it. An unreadable record pauses again and an unwritable one refuses.
+- **Limit:** the gate cannot prove the agent weighed the choice. The reason in the description and human review expose a poor one.
 
 Creation becoming an existing PR changes identity; later GitHub writes cannot be atomic with the hook.
 
@@ -527,7 +536,6 @@ Creation becoming an existing PR changes identity; later GitHub writes cannot be
 | Exclude | `*.spec.ts`, `*_test.go`, `tests/`, recognized prose, assets/data/logs, lockfiles; classifier owns exact list. |
 | Renames | Test destinations excluded; otherwise either code name counts; repository attributes cannot override classification. |
 | Completeness | Validate names/statistics; ≥300 returned files deny because GitHub may truncate even prose-only comparisons. |
-| Decision | Bypass needs no reason, binds exact diff; split persists on retry; changed HEAD invalidates bypass, even for excluded files. |
 
 Git pushes, API/browser writes, and stack commands bypass per-PR size checking; other publication checks still apply.
 
