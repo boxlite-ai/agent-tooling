@@ -529,8 +529,7 @@ for rule in \
 done
 # shellcheck source=user-question.sh
 source "$PLUGIN_ROOT/.agents/lib/user-question.sh"
-expired_rendered="$(user_question render "$PLUGIN_ROOT" design/audit-expired \
-  'findings=- high: example finding' | tr '\n' ' ')"
+expired_rendered="$(user_question render "$PLUGIN_ROOT" design/audit-expired | tr '\n' ' ')"
 for rule in \
   'Keep the draft unposted, report it, and keep edits blocked' \
   'Silence never overrules or approves'; do

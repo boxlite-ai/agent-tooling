@@ -381,6 +381,7 @@ printf '%s\n' "$started" > "$DESIGN_TEST_CLOCK"
 expect_denial 'critical findings stop the loop' codex 'INCOMPLETE'
 printf '%s\n' "$(( started + 301 ))" > "$DESIGN_TEST_CLOCK"
 expect_denial 'an unanswered stop keeps edits blocked' codex 'edits stay blocked'
+expect_denial 'an unanswered stop still lists the findings' codex 'Open findings:'
 check Write 'edit source' deny
 decision_id="$(jq -er .id "$decision_state")"
 said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'retry the blocked edit before posting'

@@ -1,10 +1,9 @@
 ---
 name: audit-expired
-used-by: .agents/hooks/preflight-design-doc.sh
-placeholders: findings
+used-by: .agents/hooks/preflight-design-doc.sh, scripts/continue-timed-prompts.sh
+placeholders:
 ---
-No design decision arrived within 5 minutes, so edits stay blocked. Open findings:
-{{findings}}
+The design decision deadline expired and edits stay blocked.
 
 Draft a redesign from the findings and reflection. Keep the draft unposted, report it, and keep edits blocked.
 

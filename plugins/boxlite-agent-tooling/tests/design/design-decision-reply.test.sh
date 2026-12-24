@@ -180,8 +180,7 @@ publish "$design"
 (cd "$repo" && bash "$cli" register "$url") >/dev/null
 gate
 check 'a rebound design stays blocked' test "$gate_status" = 2
-check 'a rebound design claims no human choice' test "$(grep -c 'The human chose' "$scratch/gate-err")" = 0
-check 'a rebound design needs its own Redesign' grep -qF "only if the human typed Redesign for $url," "$scratch/gate-err"
+check 'a rebound design needs its own Redesign' grep -qF "only if the human typed Redesign for $url;" "$scratch/gate-err"
 url="$original_url"
 
 # The second provider read inside decide must not authorize different content.

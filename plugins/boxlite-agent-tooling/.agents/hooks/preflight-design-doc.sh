@@ -110,9 +110,9 @@ design_decision() {
       (( status != 0 )) || return 0
       (( status == 3 )) || deny 'audit request unreadable' ;;
     expired)
-      decision="$(user_question render "$plugin_root" design/audit-expired \
-        "findings=$(listed open_findings)")" || deny 'redesign instruction unavailable'
-      deny "$decision" ;;
+      decision="$(user_question render "$plugin_root" design/audit-expired)" \
+        || deny 'redesign instruction unavailable'
+      deny "$decision"$'\n\nOpen findings:\n'"$(listed open_findings)" ;;
     *)
       reason='the FAIL limit was reached'
       [[ "$(jq -r .stop <<<"$request")" == cap ]] || reason='the number of blocking findings did not drop'
