@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Stop hook: confirmations and final-response checks run in sequence, so they
 # never race as separate Stop hooks would:
-#   1. On the initial Stop, check questions for a researched recommendation.
-#      A nonempty last reply over 80 words must start with a
-#      short TL;DR; shorter replies read whole, and explicit empty replies stay empty.
-#      Every nonempty reply must also keep boxlite-writing's structure limits. One
-#      block lists every correction; the retry is never checked again.
+#   1. On the initial Stop, check questions for a researched recommendation, check
+#      prose structure and require a short TL;DR above 80 words. A single JSON object
+#      skips these prose checks. Ledger reminders still apply to every nonempty reply.
+#      One block lists every correction; the retry is never checked again.
 #   2. A pending timed confirmation resumes the agent; expiry selects its fallback.
 #   3. Audited work left uncommitted or unpushed resumes the agent once per work
 #      state.
@@ -53,7 +52,22 @@ payload="$(printf '%s' "$raw_payload" | jq -ecs '
   if length == 1 and (.[0] | type) == "object" then .[0] else empty end
 ' 2>/dev/null)" || run_verdict_check
 payload_string() { printf '%s' "$payload" | jq -r "if (.$1 | type) == \"string\" then .$1 else \"\" end"; }
-last_assistant_message="$(payload_string last_assistant_message)"
+
+# Classify before shell substitution can erase a literal NUL and turn malformed
+# text into a valid object. Preserve the original spelling for ledger checks.
+classify_reply() {
+  perl -MJSON::PP -0777 -e '
+    binmode STDIN;
+    binmode STDOUT;
+    my $text = <STDIN> // "";
+    my $object = $text =~ /\A[ \t\r\n]*\{/ && index($text, "\0") < 0
+      && ref(eval { decode_json($text) }) eq "HASH";
+    $text =~ tr/\0//d;
+    print $object ? "object:" : "text:";
+    print $text;
+  '
+}
+
 reply_is_supplied="$(printf '%s' "$payload" | jq -r '(.last_assistant_message | type) == "string"')"
 stop_hook_active="$(printf '%s' "$payload" | jq -r '.stop_hook_active == true')"
 transcript_path="$(payload_string transcript_path)"
@@ -61,36 +75,42 @@ transcript_path="$(payload_string transcript_path)"
 if [[ "$reply_is_supplied" != true && -n "$transcript_path" ]]; then
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/stop-gate.XXXXXX")" || exit 2
   trap 'rm -f "$scratch/final-turn.json"; rmdir "$scratch" 2>/dev/null' EXIT
-  last_assistant_message="$(reply_summary_last_text "$transcript_path" "$scratch")" || {
+  classified="$(reply_summary_last_text "$transcript_path" "$scratch" | classify_reply)" || {
     printf 'stop-gate: cannot read the final reply for the TL;DR check\n' >&2; exit 2;
   }
   rm -f "$scratch/final-turn.json"; rmdir "$scratch" 2>/dev/null
   trap - EXIT
+else
+  classified="$(payload_string last_assistant_message | classify_reply)" || exit 2
 fi
+last_assistant_message="${classified#*:}"
 if [[ "$stop_hook_active" != true && -n "$last_assistant_message" ]]; then
-  corrections=() structure_hint=''
-  # Stop can request a correction, but it cannot retract already streamed text.
-  if [[ "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ]]; then
-    research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
-      jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
-    if ! research_reason="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
-      corrections+=("${research_reason:-Question research check unavailable.}")
+  corrections=()
+  if [[ "$classified" != object:* ]]; then
+    structure_hint=''
+    # Stop can request a correction, but it cannot retract already streamed text.
+    if [[ "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ]]; then
+      research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
+        jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
+      if ! research_reason="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
+        corrections+=("${research_reason:-Question research check unavailable.}")
+      fi
     fi
+    if ! reply_summary_is_short "$last_assistant_message" \
+       && ! summary_error="$(concise_writing_check_summary "$last_assistant_message" first 39)"; then
+      corrections+=("$summary_error")
+      structure_hint=no-hint  # The TL;DR correction already names the skill.
+    fi
+    # Structure applies at any length; a checker failure fails closed.
+    structure_status=0
+    structure_error="$(concise_writing_check_structure "$last_assistant_message" "$structure_hint")" \
+      || structure_status=$?
+    if (( structure_status == 2 )); then
+      printf 'stop-gate: %s\n' "$structure_error" >&2
+      exit 2
+    fi
+    (( structure_status == 0 )) || corrections+=("$structure_error")
   fi
-  if ! reply_summary_is_short "$last_assistant_message" \
-     && ! summary_error="$(concise_writing_check_summary "$last_assistant_message" first 39)"; then
-    corrections+=("$summary_error")
-    structure_hint=no-hint  # The TL;DR correction already names the skill.
-  fi
-  # Structure applies at any length; a checker failure fails closed.
-  structure_status=0
-  structure_error="$(concise_writing_check_structure "$last_assistant_message" "$structure_hint")" \
-    || structure_status=$?
-  if (( structure_status == 2 )); then
-    printf 'stop-gate: %s\n' "$structure_error" >&2
-    exit 2
-  fi
-  (( structure_status == 0 )) || corrections+=("$structure_error")
   # Open ledger findings on this branch must be listed by label (design #563).
   if repo_root="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" \
       && branch="$(git -C "$repo_root" branch --show-current 2>/dev/null)" && [[ -n "$branch" ]]; then

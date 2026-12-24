@@ -38,7 +38,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Remote-write `PostToolUse` | `.agents/hooks/post-remote-write-watch.sh` | Attach successful writes to PR monitoring; after a push, ask for a draft PR on a feature branch without one. |
 | Push `PostToolUse` | `.agents/hooks/post-push-ledger-file.sh` | File unfiled ledger entries for the pushed branch as issues; never block. |
 | Test `PostToolUse`; Claude failure event | `.agents/hooks/record-test-run.sh` | Record supported completed `make test...` results in ignored test-run receipts. |
-| `Stop` | `.agents/hooks/stop-gate.sh` | Check questions and writing, continue timed requests, remind once about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
+| `Stop` | `.agents/hooks/stop-gate.sh` | Check questions, [prose](docs/writing-checks.md#mandatory-summary) and open findings. A single JSON object skips only the question and writing checks. Continue timed requests, remind once about audited work left uncommitted or unpushed, then execute verdict checking. A payload without a non-empty `session_id` blocks. |
 | Claude `StopFailure` | `.agents/hooks/record-api-failure.sh` | Record failure kind for `scripts/resume-on-network-error.sh`. |
 | Claude async `StopFailure` | `.agents/hooks/resume-after-api-failure.sh` | Resume eligible interactive failures at most three times per session in ten minutes. |
 
