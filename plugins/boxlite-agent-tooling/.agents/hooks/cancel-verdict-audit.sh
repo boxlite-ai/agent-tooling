@@ -155,8 +155,7 @@ git_audit_decision_reply "$payload" "$project_dir" "$tooling_root" && exit 0
 # A failed confirmation approves nothing; report it to the session and keep the prompt.
 # shellcheck source=../lib/user-question.sh
 source "$tooling_root/.agents/lib/user-question.sh" || exit 2
-if [[ "$prompt_text" =~ ^[[:space:]]*pr-size-exception: ]] ||
-   [[ "$prompt_text" =~ \[[0-9a-f]{12}\] &&
+if [[ "$prompt_text" =~ \[[0-9a-f]{12}\] &&
       ( "$prompt_text" =~ ^[[:space:]]*"<send_user_message_question_reply>" ||
         "$prompt_text" =~ ^[[:space:]]*(Reviewed,\ proceed|Keep\ draft)\ \[ ) ]]; then
   # shellcheck source=../lib/pr-question-reply.sh

@@ -72,14 +72,13 @@ Initial Stop -> check complete tables and question lines -> one correction if ne
 
 | Decision | Answer | Five-minute fallback |
 | --- | --- | --- |
-| PR size | `pr-size-exception: <request-id> Bypass limit` or `Split PR` | Split. |
 | [PR review](#local-pr-review) | **Keep draft** or **Reviewed, proceed** | Keep draft or uncreated. |
 | Design | `design-decision: <request-id> <choice> <reason>` | Keep edits blocked. A matching explicit decision can arrive later. |
 | Git retry | `commit-audit-decision: <request-id> <choice>` or `push-audit-decision:` with the same arguments | Reflect again. A fresh audit is required. |
 
 Answer in the checkout and session that opened the question.
 
-The PR review gate rechecks the target before consuming the request. It allows one retry within 600 seconds of acceptance. Size approval never grants review authority.
+The PR review gate rechecks the target before consuming the request. It allows one retry within 600 seconds of acceptance.
 
 Git retry matches the session, epoch, branch, head, and latest failure. A recorded **Stop** keeps Git blocked. Silence never approves.
 
@@ -105,8 +104,8 @@ The local checks trust the host and installed hooks.
 
 ### Renewal
 
-Only explicit human instruction renews an expired or declined review or size request.
-Show the current diff and description before renewing review; remeasure the diff before renewing size.
+Only explicit human instruction renews an expired or declined review request.
+Show the current diff and description before renewing.
 
 For example, expired review R1 becomes pending R2; R1's late reply cannot approve R2.
 
@@ -130,7 +129,7 @@ Incompatible records, including free-text PR review requests, block at the repor
 
 ### Presentation and continuation
 
-Other timed decisions use nonblocking text. `scripts/continue-timed-prompts.sh` reports pending requests and delivers expiry or split instructions once.
+Other timed decisions use nonblocking text. `scripts/continue-timed-prompts.sh` reports pending requests and delivers expiry instructions once.
 
 The local Claude launcher enables PR review and Force pass cards with a five-minute idle timeout. It disables Remote Control for that session.
 

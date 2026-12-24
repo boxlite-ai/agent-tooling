@@ -4,7 +4,7 @@
 user_question() (  # operation, plugin root, operation arguments
   local question_operation="$1" question_root="$2" request prefix id template question fields
   local label_1 label_2 label_3 deadline fallback
-  local args
+  local args size_question='Should this PR stay whole or be split?'
   shift 2
   case "$question_operation" in
     render)
@@ -20,15 +20,20 @@ user_question() (  # operation, plugin root, operation arguments
       ;;
     fixed-asks)
       # Typed controls supply their own reply choices below the exact question.
-      for template in timed-question-size timed-question-git-audit timed-question-design api-compatibility; do
+      for template in timed-question-git-audit timed-question-design api-compatibility; do
         question="$(user_question render "$question_root" "questions/$template" \
           prefix= id= label_1= label_2= label_3= directive=)" || return 2
         sed -n 's/^\([^?]*?\).*$/\1/p' <<<"$question"
       done
+      printf '%s\n' "$size_question"
       ;;
     ask)
       [[ "${1:-}" == *[![:space:]]* ]] || return 2
       user_question render "$question_root" questions/ask-once "question=$1" "fallback=$2"
+      ;;
+    pr-size)
+      user_question ask "$question_root" "$size_question" \
+        'Allowed replies: Keep whole, Split. Do not wait: keep the draft whole and repeat the question in the final reply.'
       ;;
     design-format)
       jq -nr -L "$question_root/.agents/lib" --arg id "${1:-<request-id>}" '

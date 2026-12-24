@@ -148,10 +148,10 @@ printf '## A pending timed confirmation wins\n'
 repo="$(new_repo timed)"; pass_design "$repo"; printf 'edit\n' >> "$repo/file.txt"
 : > "$repo/transcript.jsonl"; mkdir -p "$repo/.agents/state"
 spec="$(jq -nc --arg repo "$repo" --arg head "$(git -C "$repo" rev-parse HEAD)" \
-  '{binding:{root:$repo,head:$head,branch:"feature",session:"gate"},prefix:"pr-size-exception:",fallback:"split"}')"
-bash "$plugin/scripts/timed-user-prompt.sh" request "$repo/.agents/state/pr-size-request.json" "$spec" >/dev/null
+  '{binding:{root:$repo,head:$head,branch:"feature",session:"gate"},prefix:"pr-review:",fallback:"keep-draft"}')"
+bash "$plugin/scripts/timed-user-prompt.sh" request "$repo/.agents/state/pr-review-request.json" "$spec" >/dev/null
 out="$(gate "$repo")"
-continues "$out" && [[ "$out" == *"Deadline:"* && "$out" != *"uncommitted changes"* ]]
+continues "$out" && [[ "$out" == *"Unix deadline"* && "$out" != *"uncommitted changes"* ]]
 check_rc 'the confirmation text is delivered, not the reminder' "$?" "out=$out"
 
 printf '## A design-gate block continues the turn once (design #597)\n'

@@ -80,9 +80,7 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
       if $request | review then {prefix:$request.spec.prefix,answer:.}
       else user_question_directive | select(.id == $request.id and .prefix == $request.spec.prefix) end |
       select(.prefix as $prefix | .answer | user_question_answer_valid($prefix));
-    def declined:
-      if .prefix == "pr-review:" then .answer == user_question_policy(.prefix).choices[0]
-      else .prefix == "pr-size-exception:" and .answer == user_question_policy(.prefix).choices[1] end;
+    def declined: .prefix == "pr-review:" and .answer == user_question_policy(.prefix).choices[0];
     def valid:
       type == "object" and .version == 2 and (.spec | spec)
       and (has("review_tool") == false or (review and .status == "pending" and (.review_tool | tool_id)))
@@ -117,9 +115,9 @@ _timed_user_prompt_transition() { # same arguments as the facade; lock already h
     elif . == null or .id != $arg then error("unknown or superseded confirmation")
     elif $op == "renew" then
       if (.status | IN("expired","declined") | not)
-        or (.spec.prefix | IN("pr-size-exception:","pr-review:") | not)
+        or (review | not)
         or ($reply | line and test("\\S") | not)
-      then error("renewal requires an expired or declined PR request and explicit human instruction")
+      then error("renewal requires an expired or declined PR review and explicit human instruction")
       else .id = $id | .created_at = $now | .deadline = ($now+300)
         | .status = "pending" | .response = "" | .fallback_delivered = false end
     elif $op == "review-present" then

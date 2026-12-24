@@ -221,7 +221,7 @@ echo 'PASS display preserves surrounding lines, quotes and URL queries'
 # shellcheck source=../../.agents/lib/user-question.sh
 source "$plugin/.agents/lib/user-question.sh"
 fixed="$(user_question fixed-asks "$plugin")"
-for ask in 'Bypass the 400-line guideline for this PR?' 'How should the Git audit continue?' \
+for ask in 'Should this PR stay whole or be split?' 'How should the Git audit continue?' \
   'The design audit stopped. How should it continue?' 'Do you want to skip the compatibility gate?'; do
   grep -Fxq "$ask" <<<"$fixed"
 done
@@ -261,7 +261,7 @@ for host in claude codex; do
   prompt
   spec="$(jq -nc --arg root "$PWD" --arg session "$session" --arg head "$(git rev-parse HEAD)" \
     --arg branch "$(git branch --show-current)" '{prefix:"pr-review:",fallback:"keep-draft",
-      binding:{root:$root,session:$session,head:$head,branch:$branch}}')"
+      binding:{repo:$root,session:$session,head:$head,branch:$branch}}')"
   request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec")"
   instruction="$(BOXLITE_HOOK_HOST="$host" user_question instruction "$plugin" "$request")"
   card="$(sed -n 's/^[^{]*\({"questions":.*}\)$/\1/p' <<<"$instruction")"

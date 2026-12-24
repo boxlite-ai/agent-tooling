@@ -4,8 +4,6 @@ def user_question_policy($prefix):
       choices:["Reflect again", "Stop"]}
   else
     {
-      "pr-size-exception:": {template:"questions/timed-question-size", fallback:"split",
-        choices:["Bypass limit", "Split PR"]},
       "pr-review:": {template:"questions/timed-question-review", fallback:"keep-draft",
         choices:["Keep draft", "Reviewed, proceed"]},
       "design-decision:": {template:"questions/timed-question-design", fallback:"keep-blocked",
