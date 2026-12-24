@@ -152,7 +152,7 @@ unset FORK_TEST_MOVE_ON_RENDER
 rm -f "$FORK_TEST_MOVED"
 
 export FORK_TEST_LINES=401
-state="$scratch/repo/.agents/state/pr-size-request.json"
+state="$scratch/repo/.agents/state/pr-size-shown.json"
 reset_target() {
   export FORK_TEST_OWNER=alice FORK_TEST_REPO=upstream/project FORK_TEST_HOST=github.com
   export FORK_TEST_BASE_REF=main FORK_TEST_BASE="$original_base" FORK_TEST_NUMBER=42
@@ -176,14 +176,11 @@ record_reply() {
 for dimension in owner repository host base_ref base_commit; do
   reset_target
   rm -f "$state"
-  check "fork above cap asks before $dimension change" "$draft -Rupstream/project -Halice:feature" 'Bypass limit'
-  [[ -f "$state" ]] || continue
-  old="$(jq -r .id "$state")"
-  record_reply "$state" "$old" "pr-size-exception: $old Bypass limit"
-  check 'exact fork bypass passes' "$draft -Rupstream/project -Halice:feature" ''
+  check "fork above guideline pauses before $dimension change" "$draft -Rupstream/project -Halice:feature" 'PR size: 401'
+  check 'repeated fork command passes' "$draft -Rupstream/project -Halice:feature" ''
   change_target "$dimension"
-  check "different $dimension needs new bypass" "$draft -R$FORK_TEST_HOST/$FORK_TEST_REPO -H$FORK_TEST_OWNER:feature -B$FORK_TEST_BASE_REF" 'Bypass limit'
-  [[ "$(jq -r .id "$state")" != "$old" ]] || fail=$((fail+1))
+  expected='PR size: 401'; [[ "$dimension" != base_commit ]] || expected=''
+  check "size choice after $dimension change" "$draft -R$FORK_TEST_HOST/$FORK_TEST_REPO -H$FORK_TEST_OWNER:feature -B$FORK_TEST_BASE_REF" "$expected"
 done
 reset_target
 export FORK_TEST_LINES=400

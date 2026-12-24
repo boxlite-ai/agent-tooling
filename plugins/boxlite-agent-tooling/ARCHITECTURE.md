@@ -20,7 +20,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 | Event | Script | Contract |
 | --- | --- | --- |
-| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR size replies and review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. |
+| `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. |
 | Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five fields and source read](docs/timed-confirmations.md#research-before-asking). Verify three choices with pros, cons and one recommendation before tool use or at Stop for prose. Claude filters individual question lines. |
 | Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. |
 | Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
@@ -137,7 +137,7 @@ Local gates are workflow checks; unsupported routes and writable state prevent s
 | Receipt | Match one commit by parent, tree, subject and API base. A session handoff also requires a current prompt and clear push history. |
 | Design verdict | Root, branch, URL, live-content SHA-256; automatic results require worker provenance and advice bound to the verdict task. Human overrules retain their content binding. |
 | Review inputs | [Assigned design and Git reviewers](guidance/workflow.md#disclosure) receive task evidence automatically. Anonymous issue matching controls the research cache. |
-| Timed PR request | Review and size bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
+| Timed PR review | Bindings survive explicit renewal; archive the prior attempt before publishing a fresh pending ID and deadline. Renewal grants no approval. |
 
 ## Invariants
 

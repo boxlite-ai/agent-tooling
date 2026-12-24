@@ -1678,14 +1678,13 @@ done
 
 fi
 
-size_context="$(jq -nc --arg root "$repo_root" --arg project "$project_dir" --arg tooling "$tooling_root" \
-  --arg session "$(jq -r '.session_id // ""' <<<"$payload")" \
-  '{root:$root,project:$project,tooling:$tooling,session:$session}')"
+size_context="$(jq -nc --arg project "$project_dir" --arg tooling "$tooling_root" \
+  '{project:$project,tooling:$tooling}')"
 pr_target="$(pr_target_resolve "${protected_size_args[@]}")" || deny 'Cannot determine the exact PR size or target. Publish the selected head and resolve repository, ref, or API errors before retrying.'
 [[ "$(jq -r .branch <<<"$pr_target")" == "$branch" && "$(jq -r .head <<<"$pr_target")" == "$head" ]] \
   || deny 'The checkout changed during PR target resolution; retry from the current branch.'
 size_status=0
-size_reason="$(pr_size_check "$size_context" "$pr_target" "${protected_size_args[@]}")" || size_status=$?
+size_reason="$(pr_size_check "$size_context" "$pr_target")" || size_status=$?
 if (( size_status )); then
   [[ -n "$size_reason" ]] || size_reason="PR size check failed; nothing was authorized."
   # Size prompts have their own recovery; never replace them with review approval.

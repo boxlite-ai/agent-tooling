@@ -10,34 +10,21 @@ cd "$scratch/repo"
 repo="$(pwd -P)"
 export CLAUDE_PROJECT_DIR="$repo"
 mkdir -p .agents/state
-state="$repo/.agents/state/pr-size-request.json"
-spec="$(jq -nc --arg repo "$repo" --arg head "$(git rev-parse HEAD)" \
-  '{binding:{root:$repo,head:$head,branch:"feature",session:"test"},prefix:"pr-size-exception:",fallback:"split"}')"
-bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec" >/dev/null
 stop() { printf '%s' '{"session_id":"test"}' | bash "$plugin/scripts/continue-timed-prompts.sh"; }
+spec="$(jq -nc --arg repo "$repo" --arg head "$(git rev-parse HEAD)" \
+  '{binding:{repo:$repo,head:$head,branch:"feature",session:"test"},prefix:"pr-review:",fallback:"keep-draft"}')"
+# An expired size request left by an older version neither waits nor orders a split.
+jq -nc --argjson spec "$spec" --argjson now "$(date +%s)" '
+  {version:2,id:("0" * 32),spec:($spec | .prefix="pr-size-exception:" | .fallback="split"),
+   created_at:($now-301),deadline:($now-1),accepted_at:null,status:"pending",response:"",
+   fallback_delivered:false}' > "$repo/.agents/state/pr-size-request.json"
 out="$(stop)"
-jq -e '.decision=="block" and (.reason|contains("Deadline:"))' <<<"$out" >/dev/null
-out="$(printf '%s' '{"session_id":"test"}' | bash "$plugin/.agents/hooks/stop-gate.sh")"
-jq -e '.decision=="block" and (.reason|contains("Deadline:"))' <<<"$out" >/dev/null
-[[ -z "$(printf '%s' '{"session_id":"other"}' | bash "$plugin/scripts/continue-timed-prompts.sh")" ]]
-jq '.created_at -= 301 | .deadline -= 301' "$state" > "$scratch/expired"
-mv "$scratch/expired" "$state"
-out="$(stop)"
-jq -e '.decision=="block" and (.reason|contains("split") or contains("small"))' <<<"$out" >/dev/null
-jq -e '.reason | contains("one tracking issue") and contains("checklist")' <<<"$out" >/dev/null \
-  || { printf 'FAIL: size timeout continuation must default to one tracking issue with a checklist\n' >&2; exit 1; }
-jq -e '.reason | contains("Only a new explicit human request permits renewal")' <<<"$out" >/dev/null
-[[ -z "$(stop)" ]]
-choice_spec="$(jq '.binding.choice="split"' <<<"$spec")"
-request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$choice_spec")"
-jq -nc --arg id "$(jq -r .id <<<"$request")"   '{hook_event_name:"UserPromptSubmit",session_id:"test",prompt:("pr-size-exception: " + $id + " Split PR")}' |
-  bash "$plugin/.agents/hooks/cancel-verdict-audit.sh" >/dev/null
-out="$(stop)"
-jq -e '.decision=="block" and (.reason|contains("chose Split PR"))' <<<"$out" >/dev/null
-[[ -z "$(stop)" ]]
-spec="$(jq '.prefix="pr-review:"|.fallback="keep-draft"' <<<"$spec")"
+[[ -z "$out" ]] || { printf 'FAIL: a leftover size request continued the turn: %s\n' "$out" >&2; exit 1; }
 state="$repo/.agents/state/pr-review-request.json"
 request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec")"
+out="$(printf '%s' '{"session_id":"test"}' | bash "$plugin/.agents/hooks/stop-gate.sh")"
+jq -e '.decision=="block" and (.reason|contains("Have you reviewed"))' <<<"$out" >/dev/null
+[[ -z "$(printf '%s' '{"session_id":"other"}' | bash "$plugin/scripts/continue-timed-prompts.sh")" ]]
 out="$(BOXLITE_HOOK_HOST=generic stop)"
 jq -e --argjson request "$request" '
   ($request.id[:12]) as $ref | .decision == "block" and (.reason |
@@ -86,4 +73,4 @@ fi
 [[ ! -s "$scratch/out" ]]
 grep -Fq "unsupported request at $state" "$scratch/error"
 cmp "$state" "$scratch/unsupported"
-printf 'timed continuations: pending, scope, size, review, and design-decision timeouts passed\n'
+printf 'timed continuations: pending, scope, leftover size, review, and design-decision timeouts passed\n'
