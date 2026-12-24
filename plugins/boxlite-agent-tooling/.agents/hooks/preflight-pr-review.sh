@@ -1721,9 +1721,9 @@ request_spec="$(jq -nc --arg repo "$repo_root" --arg branch "$branch" --arg head
 review_request="$(timed_user_prompt request "$request_file" "$request_spec" 2>&1)" || deny "$review_request"
 request_id="$(jq -er .id <<<"$review_request")" || exit 2
 case "$(jq -r .status <<<"$review_request")" in
-  expired) deny "Review confirmation timed out. Leave the PR in draft or uncreated." ;;
   accepted) ;;
-  declined) reason="$(user_question render "$tooling_root" questions/pr-review-declined)" || exit 2
+  declined | expired)
+            reason="$(user_question render "$tooling_root" questions/pr-review-declined)" || exit 2
             deny "$reason" ;;
   *) timer_instruction="$(user_question instruction "$tooling_root" "$review_request")" || exit 2
      deny "$timer_instruction

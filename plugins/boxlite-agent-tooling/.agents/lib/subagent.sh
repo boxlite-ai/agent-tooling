@@ -398,9 +398,8 @@ subagent_instruction() {
   esac
   [[ -n "$headless" ]] || show_headless=false
 
-  local instruction section intro=subagent/subagent-intro
-  [[ "$show_claude" != true || "$show_codex" != true ]] || intro=subagent/subagent-intro-menu
-  instruction="$(subagent_prompt "$intro" "$root" "agent=$agent")" || return 2
+  local instruction section
+  instruction="$(subagent_prompt subagent/subagent-intro "$root" "agent=$agent")" || return 2
   instruction+=$'\n\n'
   if [[ "$show_claude" == true ]]; then
     section="$(subagent_prompt subagent/subagent-claude "$root" "claude_agent_json=$claude_agent_json" \

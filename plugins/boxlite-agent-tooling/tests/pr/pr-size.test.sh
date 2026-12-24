@@ -235,6 +235,14 @@ allowed '400 lines must pass'
 export SIZE_TEST_LINES=401
 out="$(call_hook 'gh pr ready')"
 [[ "$out" == *'Reviewed, proceed'* && "$out" != *'PR size:'* ]] || fail 'the size choice must not replace review'
+review_state="$scratch/repo/.agents/state/pr-review-request.json"
+cp "$review_state" "$scratch/pending-review"
+jq '.created_at -= 301 | .deadline -= 301' "$scratch/pending-review" > "$review_state"
+out="$(call_hook 'gh pr ready')"
+[[ "$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out")" == deny && "$out" == *'timed out'* ]] \
+  || fail 'an expired review must refuse'
+[[ "$out" == *'review is still required'* ]] || fail 'an expired review must say that review is still required'
+cp "$scratch/pending-review" "$review_state"
 base="$SIZE_TEST_BASE"
 export SIZE_TEST_BASE=1111111111111111111111111111111111111111
 allowed 'base movement must keep the choice'

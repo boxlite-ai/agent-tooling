@@ -56,7 +56,7 @@ for name in "${names[@]}"; do
         keep-blocked)
           reason="$(user_question render "$plugin" design/audit-expired)" || exit 2 ;;
         reflect-again) reason="$(user_question render "$plugin" questions/timed-continue-expired-git-audit)" || exit 2 ;;
-        *) reason="$(user_question render "$plugin" questions/timed-continue-expired-review)" || exit 2 ;;
+        *) reason="$(user_question render "$plugin" questions/pr-review-declined)" || exit 2 ;;
       esac
       timed_user_prompt fallback "$path" "$id" >/dev/null || exit 2 ;;
     *) continue ;;

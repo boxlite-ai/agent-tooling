@@ -102,7 +102,9 @@ card="$(render_card codex)"
 submit "$(envelope "$(jq -c --argjson card "$card" '.[0].question=$card.questions[0].title |
   .[0].answer=$card.questions[0].options[0]' <<<"$reply")")"
 jq -e '.status=="declined" and .accepted_at==null' "$review" >/dev/null
-grep -Fq "Review declined" "$scratch/reply"
+for rule in 'review is still required' 'Renew only on explicit instruction'; do
+  grep -Fq "$rule" "$scratch/reply" || { printf 'FAIL: the declined reply omits: %s\n' "$rule" >&2; exit 1; }
+done
 
 # Claude must present this exact unanswered question before the matching tool can answer.
 native() {

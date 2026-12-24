@@ -143,7 +143,7 @@ Recorded advice opens the edit gate without a human wait.
 | Design required → design audited | The denial says to research, write, register and audit it without asking; the Stop reminder below continues the turn once. |
 | Design PASS → code | The advice prompt orders implementation once advice records. |
 | Code → commit and push | Guidance, plus the Stop reminder below; no hook can tell finished code from work in progress. |
-| Push → draft PR | The post-push context asks for a draft PR when a feature branch has none. |
+| Push → draft PR | Guidance, plus the post-push context when a feature branch has no PR; that context is silent when watching is off. |
 
 The draft PR request has three limits:
 
@@ -152,6 +152,22 @@ The draft PR request has three limits:
 - The default branch comes from the local `origin/HEAD` pointer; a clone without it treats every branch as a feature branch.
 
 The rule is guidance, not a gate. Gates that ask for a human choice keep their pauses.
+
+### One prompt per gate rule
+
+A rule that a hook prints lives only in the prompt which that hook renders.
+
+- The shared workflow keeps rules an agent needs before any hook runs, such as the size target.
+- Two hooks that report the same outcome render the same file. For example, the PR gate and the Stop hook both render `questions/pr-review-declined` after a review question expires.
+- A prompt shared by several outcomes is worded so that it is true for each of them.
+- A tool that reads `AGENTS.md` without running hooks does not receive hook-only rules.
+
+| Shared prompt | Outcomes it covers |
+| --- | --- |
+| `questions/pr-review-declined` | A declined review, at the reply, the gate and Stop; an expired review, at the gate and Stop |
+| `audit/commit-push-reflection-required` | Repeated commit, push or final-reply audit failures |
+| `watch/watch-attach-compact` | Every attached watcher; long paths replace the PR URL with its number, and paths beyond that attach nothing |
+| `subagent/subagent-intro` | One route or several routes |
 
 ### Stop reminders for a design-gate block and pending work
 

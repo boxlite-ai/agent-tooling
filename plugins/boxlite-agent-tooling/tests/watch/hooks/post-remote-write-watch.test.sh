@@ -2219,16 +2219,17 @@ else
   bad 'context names the stream script and the policy'
 fi
 
-if [[ "$got" == *"kind 'conflict'"* && "$got" == *"confirmed merge conflict"* ]]; then
-  ok 'context tells consumers how to handle conflicts'
+if [[ "$got" == *"confirmed merge conflict"* \
+   && "$(<"$SHORT_ROOT/.agents/watch/consumer-lifecycle.md")" == *"inspect both revisions"* ]]; then
+  ok 'context reports conflicts and its policy says how to handle them'
 else
-  bad 'context tells consumers how to handle conflicts'
+  bad 'context reports conflicts and its policy says how to handle them'
 fi
 
 # An unknown host still gets every attach route: a context that names only Monitor()
 # reads as Claude-only wiring the moment another host registers this hook, and a
 # runtime this hook has not been taught about must degrade to the menu, not a guess.
-if [[ "$got" == *"Monitor({"* && "$got" == *"Codex"* ]]; then
+if [[ "$got" == *"use Monitor"* && "$got" == *"Codex"* ]]; then
   ok 'context names an attach route for every host'
 else
   bad 'context names an attach route for every host'
@@ -2255,15 +2256,15 @@ ctx_as_host() {  # host, command, response
   esac | jq -r '.hookSpecificOutput.additionalContext // ""'
 }
 claude_ctx="$(ctx_as_host claude "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
-if [[ "$claude_ctx" == *"Monitor({"* && "$claude_ctx" != *"Codex"* ]]; then
+if [[ "$claude_ctx" == *"use Monitor"* && "$claude_ctx" != *"Codex"* ]]; then
   ok 'a Claude host is named only the Monitor route'
 else
   badf 'a Claude host is named only the Monitor route' 'got: %.160s' "$claude_ctx"
 fi
 codex_ctx="$(ctx_as_host codex "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
-if [[ "$codex_ctx" == *"Codex: read schedule setup at JSON path"* \
+if [[ "$codex_ctx" == *"Codex: read ../prompts/watch/pr-watch-schedule.md"* \
    && "$codex_ctx" == *"pr-watch-schedule.md"* && "$codex_ctx" != *"every 1 minute"* \
-   && "$codex_ctx" != *"Monitor({"* ]]; then
+   && "$codex_ctx" != *"use Monitor"* ]]; then
   ok 'a Codex host gets watcher schedule setup'
 else
   badf 'a Codex host gets watcher schedule setup' 'got: %.160s' "$codex_ctx"
@@ -2292,21 +2293,42 @@ fi
 
 echo
 echo "## The long-path fallback keeps the PR it resolved"
-# Force compact rendering without exceeding its budget.
-LONG_LINK_PARENT="$TMP/$(printf '%0220d' 0 | tr 0 f)"
-mkdir -p "$LONG_LINK_PARENT"
-ln -s "$REPO_ROOT" "$LONG_LINK_PARENT/t"
+# Size the tooling path so the PR URL lands 1-2 bytes over budget; the PR number then fits.
+link_tooling() { # path padding
+  local parent="$TMP/fallback" left="$1" part
+  while (( left > 0 )); do
+    part=$(( left > 200 ? 200 : left ))
+    parent="$parent/$(printf "%0${part}d" 0 | tr 0 f)"
+    left=$(( left - part ))
+  done
+  mkdir -p "$parent"
+  ln -s "$REPO_ROOT" "$parent/t"
+  printf '%s/t' "$parent"
+}
+over_budget_root() { # command, response
+  local short bytes padding
+  short="$(link_tooling 1)" || return 1
+  bytes="$(ctx_via "$short" "$@" | tr -d '\n' | LC_ALL=C wc -c)"
+  bytes=$(( bytes + $(ctx_via "$short" "$@" | wc -l) - 1 ))
+  rm "$short"
+  # The policy and stream paths both contain the root, so each character costs two bytes.
+  padding=$(( (1400 - bytes) / 2 + 2 ))
+  (( padding <= 200 )) || padding=$(( padding - padding / 200 ))
+  link_tooling "$padding"
+}
 is_fallback_context() {  # context
-  [[ "$1" == *"Stream command:"* && "$1" != *"using the route below"* ]] \
+  [[ "$1" == *"Stream command:"* && "$1" != *"https://github.com/"* ]] \
     && (( $(LC_ALL=C printf '%s' "$1" | wc -c) <= 1400 ))
 }
-got="$(ctx_via "$LONG_LINK_PARENT/t" "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
+fallback_root="$(over_budget_root "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
+got="$(ctx_via "$fallback_root" "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
 if is_fallback_context "$got" && [[ "$got" == *"PR #1234"* && "$got" != *"No open PR"* ]]; then
   ok 'the fallback names the PR read from the create URL'
 else
   badf 'the fallback names the PR read from the create URL' 'got: %.120s' "$got"
 fi
-got="$(STUB_PR_NUMBER="" ctx_via "$LONG_LINK_PARENT/t" "git push" "")"
+fallback_root="$(STUB_PR_NUMBER="" over_budget_root "git push" "")"
+got="$(STUB_PR_NUMBER="" ctx_via "$fallback_root" "git push" "")"
 if is_fallback_context "$got" && [[ "$got" == *"No open PR may exist yet"* ]]; then
   ok 'the fallback without a PR says none may exist yet'
 else
