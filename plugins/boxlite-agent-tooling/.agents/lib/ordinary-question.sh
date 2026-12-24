@@ -41,7 +41,8 @@ _ordinary_question_transition() { # same arguments; lock already held
     if $op == "add" then
       ($arg | if type == "array" then asked else error("expected questions") end) as $new |
       {record:(reduce $new[] as $q (.;
-        if any(.entries[]; .question == $q.question and (.status | IN("pending","applied"))) then .
+        if any(.entries[]; .question == $q.question and .recommendation == $q.recommendation
+            and (.status | IN("pending","applied"))) then .
         else .entries = ([.entries[] | select(.question != $q.question)]
           + [$q + {deadline:($now + 300), status:"pending"}]) end) | .entries |= .[-32:]),
        result:null}

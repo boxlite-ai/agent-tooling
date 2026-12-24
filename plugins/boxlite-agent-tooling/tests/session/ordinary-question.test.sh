@@ -88,23 +88,41 @@ for frame in '<task-notification><task-id>b1</task-id></task-notification>' \
   prompt "$frame"
   [[ "$(state "$one")" == applied ]] || fail "an internal prompt must not count as a reply: ${frame:0:24}"
 done
-prompt 'Use queues instead.'
-[[ "$(state "$one")" == answered ]] || fail 'a human prompt ends an applied entry'
+prompt $'<task-notification><task-id>b2</task-id></task-notification>\nActually, use queues.\n<task-notification><task-id>b3</task-id></task-notification>'
+[[ "$(state "$one")" == answered ]] || fail 'human text after a frame is a reply'
 "$reader" --ordinary "$one" "$url" >/dev/null
 ask "$one" >/dev/null
 [[ "$(state "$one")" == pending ]] || fail 'a re-ask after a human reply gets a fresh deadline'
 echo 'PASS host frames and the heartbeat are not replies; a re-ask after one gets a fresh deadline'
 
-prompt 'Plan more'
+# A reply above the helper's 1 MiB input cap must still end the deadline.
+head -c 1100000 /dev/zero | tr '\0' 'x' |
+  jq -Rsc --arg id "$session" --arg cwd "$PWD" '{session_id:$id,cwd:$cwd,hook_event_name:"UserPromptSubmit",prompt:.}' |
+  BOXLITE_HOOK_HOST="$host" bash "$plugin/.agents/hooks/cancel-verdict-audit.sh" >/dev/null
 "$reader" --ordinary "$two" "$url" >/dev/null
 ask "$two" >/dev/null
+jq --arg q "$two" '.entries |= map(if .question == $q then .deadline = 1 else . end)' "$record" > "$scratch/r"; mv "$scratch/r" "$record"
+"$reader" --ordinary "$two" "$url" >/dev/null
+stop "${table//Batch writes/Queue writes}"$'\n\n'"$(line "$two" | sed 's/Batch writes/Queue writes/')" true >/dev/null
+jq -e --arg q "$two" '[.entries[] | select(.question == $q)] | length == 1 and .[0].recommendation == "Queue writes"
+  and .[0].deadline > 1' "$record" >/dev/null || fail 'a changed recommendation replaces the entry and restarts its clock'
 [[ "$(state "$one")" == answered && "$(state "$two")" == pending ]] || fail 'a human prompt answers pending entries'
 git -c user.email=test@example.invalid -c user.name=test commit -q --allow-empty -m next
 git switch -q -c other
 expire
 out="$(stop 'Still working.' true)"
-blocks_with "$out" "$two → Batch writes" 'a commit and branch switch keep the entry'
+blocks_with "$out" "$two → Queue writes" 'a commit and branch switch keep the entry'
 echo 'PASS a commit and branch switch keep the deadline'
+
+# Stop may run from another project folder; the record follows the payload cwd.
+mkdir "$scratch/other"
+git -C "$scratch/other" init -q
+"$reader" --ordinary "$two" "$url" >/dev/null 2>&1 || true
+jq --arg q "$two" '.entries |= map(if .question == $q then .status = "pending" | .deadline = 0 else . end)' "$record" > "$scratch/r"; mv "$scratch/r" "$record"
+out="$(event Stop '{"last_assistant_message":"Still working.","stop_hook_active":true}' |
+  (cd "$scratch/other" && CLAUDE_PROJECT_DIR="$scratch/other" BOXLITE_HOOK_HOST="$host" bash "$plugin/.agents/hooks/stop-gate.sh"))"
+blocks_with "$out" "$two → Queue writes" 'Stop from another folder still finds the record'
+echo 'PASS the record follows the payload cwd'
 
 prompt '<send_user_message_question_reply>[{"answer":"Batch writes"}]</send_user_message_question_reply>'
 [[ "$(state "$two")" == answered ]] || fail 'a Codex question reply counts as a human reply'
@@ -135,7 +153,12 @@ card AskUserQuestion "$(line "$three")" >/dev/null || fail 'a flagged launcher c
   "$reader" --ordinary "$three" "$url" >/dev/null
   routed card request_user_input "$(line "$three")"
 )
-echo 'PASS only flagged launcher cards may block; other cards and the sync tool are denied'
+fixed_ask='Should this PR stay whole or be split?'
+prompt 'Plan the size'
+"$reader" --ordinary "$fixed_ask" "$url" >/dev/null
+routed card AskUserQuestion "$(line "$fixed_ask")"
+[[ "$(state "$fixed_ask")" == none ]] || fail 'a flagged fixed ask never gets a deadline'
+echo 'PASS only flagged launcher cards may block; other cards, fixed asks and the sync tool are denied'
 
 post() {  # tool_response JSON -> PostToolUse output through the shared card hook
   event PostToolUse "$(jq -nc --arg q "$(line "$three")" --argjson response "$1" \

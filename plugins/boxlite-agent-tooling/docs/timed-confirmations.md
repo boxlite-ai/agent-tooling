@@ -74,13 +74,13 @@ For example, the agent reads a source with `question-research.sh --ordinary 'How
 
 | Event | Entry | Stop hook |
 | --- | --- | --- |
-| A flagged question passes the check | Added with its own deadline, unless it is already pending or applied | Wait at most 60 seconds, keep working |
+| A flagged question passes the check | Added with its own deadline, unless the same question and recommendation are pending or applied | Wait at most 60 seconds, keep working |
 | Human prompt | Pending and applied entries become answered | Normal stop |
 | Stop after a deadline | Applied | Apply those, once, in one instruction |
 
 - Only pairs read with `--ordinary` get entries, so a missed flag waits instead of approving. Fixed approvals and `user-question.sh` asks are never flagged.
 - Entries live in `.agents/state/ordinary-questions.json.<session>`. Commits and branch switches keep them; the timed continuation runs the hold before workflow and verdict checks.
-- Host frames, wakes and the PR-watch heartbeat, which starts with `boxlite-scheduled: pr-watch`, are not human replies. A Codex question reply is.
+- Complete host frames, wakes and the PR-watch heartbeat, which starts with `boxlite-scheduled: pr-watch`, are not human replies. Text after a frame and a Codex question reply are.
 
 | Route | Behavior |
 | --- | --- |

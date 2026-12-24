@@ -22,7 +22,9 @@ names+=("commit-audit-decision-request-$scope" "push-audit-decision-request-$sco
 ordinary_continuation() {
   local path result reason items
   [[ -n "$scope" ]] || return 0
-  path="$(ordinary_question_path "$repo" "$scope")" || return 0
+  local cwd
+  cwd="$(jq -r '.cwd // empty' <<<"$payload")"
+  path="$(ordinary_question_path "${cwd:-$repo}" "$scope")" || return 0
   [[ -e "$path" || -L "$path" ]] || return 0
   result="$(ordinary_question due "$path")" || exit 2
   if jq -e '.applied | length > 0' <<<"$result" >/dev/null; then

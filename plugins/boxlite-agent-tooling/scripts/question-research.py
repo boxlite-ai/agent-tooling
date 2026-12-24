@@ -132,7 +132,8 @@ def check(payload, reads, ordinary):
     entries = []
 
     def flagged(parsed):
-        if parsed[3] in ordinary:
+        # Fixed approvals keep their own fallback even if the agent flagged them.
+        if parsed[3] in ordinary and parsed[2] not in os.environ.get("QUESTION_FIXED_ASKS", "").splitlines():
             entries.append({"question": parsed[2], "recommendation": parsed[0]})
             return True
         return False

@@ -60,9 +60,7 @@ if scope="$(verdict_audit_scope_from_hook_payload "$payload" "$cwd" 2>/dev/null)
     review="$(user_question review-card "$plugin" "$request")" || exit 2
   fi
 fi
-if [[ "$event" == Stop ]]; then
-  fixed_asks="$(user_question fixed-asks "$plugin")" || exit 2
-fi
+fixed_asks="$(user_question fixed-asks "$plugin")" || exit 2
 card_timer=0
 if [[ "$host" == claude ]] && hook_interactive_prompt_claude_available; then card_timer=1; fi
 entries_file="$(mktemp "${TMPDIR:-/tmp}/ordinary-question.XXXXXX")" || exit 2

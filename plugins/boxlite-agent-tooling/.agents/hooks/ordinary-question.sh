@@ -17,8 +17,9 @@ path="$(ordinary_question_path "$cwd" "$scope")" || exit 0
 case "$(jq -r .hook_event_name <<<"$payload")" in
   UserPromptSubmit)
     # Host frames and the PR-watch heartbeat are not human replies. A Codex question reply is.
-    jq -e '(.prompt | strings | sub("\\A\\s+"; "")) as $text |
-      ($text | test("\\A<(task-notification|agent-message|cross-session-message)[\\s>]"))
+    jq -e '(.prompt | strings | gsub("\\A\\s+|\\s+\\z"; "")) as $text |
+      (([$text | match("<(task-notification|agent-message|cross-session-message)[\\s>]"; "g")] | length) == 1
+        and ($text | test("\\A<(task-notification|agent-message|cross-session-message)[\\s>][\\s\\S]*</(task-notification|agent-message|cross-session-message)>(\\s*<system-reminder>[\\s\\S]*</system-reminder>)?\\z")))
       or ($text | split("\n")[0] | rtrimstr("\r") == "boxlite-scheduled: pr-watch")' \
       <<<"$payload" >/dev/null && exit 0
     ordinary_question answer "$path" >/dev/null || exit 2 ;;
