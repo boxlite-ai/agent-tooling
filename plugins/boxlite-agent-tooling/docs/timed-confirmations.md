@@ -61,7 +61,9 @@ Initial Stop -> check complete tables and question lines -> one correction if ne
 ```
 
 - Each invocation replaces one batch of up to eight ask/URL pairs. The ignored receipt holds the current prompt epoch and hashes of each pair. Repeating a read in another checkout, session or prompt requires that context's own receipt.
-- The helper uses anonymous HTTPS, public addresses, no redirects and a 64 KiB limit per page. Use direct links without queries or fragments. Respect offline instructions and keep private details out of URLs.
+- The helper reads with anonymous HTTPS through the local resolver and the `https_proxy`, `all_proxy` and `no_proxy` variables. It allows no redirects, 5 seconds and 64 KiB per page, and a failure names curl's cause.
+- Use direct links without queries or fragments. Respect offline instructions and keep private details out of URLs.
+- Design review workers keep a stricter reader: they reach only pinned public addresses, because they have no other network path. The agent's own shell can reach any address, so research reads skip that check.
 - A citation from memory cannot establish a read. A read cannot establish relevance or truth. Keep approvals pending and explain any evidence gap.
 - Matching question marks on individual lines can miss indirect or wrapped requests and flag examples. Claude retains the original transcript and may show it in verbose mode or on hook failure. Codex can show prose before correction.
 - The fixed native auditor control retains its own lifecycle. Research never supplies a reply, restarts a deadline or changes a fallback.
