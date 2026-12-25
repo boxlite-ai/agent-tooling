@@ -460,10 +460,11 @@ Size limits must agree along the whole path, or the reviewer sees only part of a
 | --- | --- | --- |
 | File the broker returns | 65,536 bytes | Omitted from the snapshot |
 | Result Claude Code keeps inline | 500,000 characters, declared per tool as `anthropic/maxResultSizeChars` | Claude Code saves it to disk and shows a path; the reviewer calls `Read` and the guard stops the run |
+| Tool result Codex keeps | 20,000 tokens, set in the worker's model catalogue | Not reached by 64 KB prose and JSON files on Codex 0.162.1; recheck for larger ones |
 | Worker output per stream | 16 MiB | The run is rejected |
 
 - Example: a 61 KB makefile returns 62,565 characters, above Claude Code's 50,000 default but within the declared limit.
-- A permitted file reaches at most 393,218 characters as JSON. Raising the file limit needs both other limits rechecked.
+- A permitted file reaches at most 393,218 characters as JSON. Raising the file limit needs the other limits rechecked.
 - Claude Code prints each result twice, so output grows at about double the text read.
 
 A run stopped by the guard, an output limit or an invalid result saves `agent-tooling-design-worker-diagnostics.json` in the worktree's Git directory.

@@ -578,11 +578,14 @@ class IsolationGuard:
     CODEX_PASSIVE_ITEMS = {"agent_message", "reasoning", "todo_list", "error"}
 
     def __init__(self, host):
-        self.host, self.pending, self.violation, self.init_seen = host, b"", None, False
+        self.host, self.pending, self.violation, self.init_seen = host, bytearray(), None, False
         self.model = None
 
     def feed(self, block):
         self.pending += block
+        # Rescanning an unfinished line for every block would cost quadratic time.
+        if b"\n" not in block:
+            return self.violation
         *lines, self.pending = self.pending.split(b"\n")
         for line in lines:
             if self.violation is None and line.strip():
