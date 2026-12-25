@@ -79,13 +79,16 @@ stop() {
     '{last_assistant_message:$text,stop_hook_active:$retry}')" |
     BOXLITE_HOOK_HOST="$host" bash "$plugin/.agents/hooks/stop-gate.sh"
 }
-for tool in AskUserQuestion request_user_input request_user_input_async; do
+# Cards need the launcher timer and flagged questions; Codex uses the async tool.
+for tool in AskUserQuestion request_user_input_async; do
   session="session-$tool"
   key=question
+  flag=()
   if [[ "$tool" == AskUserQuestion ]]; then
-    host=claude; manifest="$plugin/hooks/hooks.json"
-    export CLAUDE_CODE_SESSION_ID="$session"
+    host=claude; manifest="$plugin/hooks/hooks.json"; flag=(--ordinary)
+    export CLAUDE_CODE_SESSION_ID="$session" BOXLITE_CLAUDE_LOCAL_TIMED_PROMPTS=1 CLAUDE_AFK_TIMEOUT_MS=300000
   else
+    unset BOXLITE_CLAUDE_LOCAL_TIMED_PROMPTS CLAUDE_AFK_TIMEOUT_MS
     host=codex; manifest="$plugin/hooks/codex-hooks.json"
     unset CLAUDE_CODE_SESSION_ID
     export CODEX_THREAD_ID="$session"
@@ -106,7 +109,8 @@ for tool in AskUserQuestion request_user_input request_user_input_async; do
     echo 'FAIL expected a single English response template' >&2
     exit 1
   fi
-  "$fixture_reader" "$ask" "$url" 'Exact ask?' "$url" 'Allow a | b?' "$url" > "$scratch/read"
+  "$fixture_reader" ${flag[@]+"${flag[@]}"} "$ask" "$url" ${flag[@]+"${flag[@]}"} 'Exact ask?' "$url" \
+    ${flag[@]+"${flag[@]}"} 'Allow a | b?' "$url" > "$scratch/read"
   grep -q 'example project' "$scratch/read"
   run_tool "$valid" >"$scratch/out"
   [[ ! -s "$scratch/out" ]]

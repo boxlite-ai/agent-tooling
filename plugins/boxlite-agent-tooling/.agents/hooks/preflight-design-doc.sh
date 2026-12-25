@@ -168,6 +168,7 @@ while IFS= read -r record <&3; do
   fi
   if [[ "$(jq -r .reflection_due <<<"$request")" == true ]]; then
     message="$(subagent_prompt design/audit-reflect "$plugin_root" "plugin_root=$plugin_root" \
+      "design_url=$(jq -r .design_url <<<"$request")" \
       "history_hash=$(jq -r .history_hash <<<"$request")" "failure_ids=$(jq -c .failure_ids <<<"$request")" \
       "findings=$(listed open_findings)")" || deny 'audit instruction unavailable'
     record_agent_block reflection-due

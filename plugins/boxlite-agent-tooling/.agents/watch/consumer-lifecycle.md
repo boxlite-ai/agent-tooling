@@ -22,7 +22,7 @@ flowchart TD
 Read [escalation-policy.md](escalation-policy.md).
 
 - Validate the worktree, branch, and PR; honor opt-outs.
-- One active consumer per generation.
+- One active consumer per generation; never poll `gh pr checks`.
 - Use the exact supplied command; claims are single-use.
 - Renew with fresh validated bindings.
 
@@ -126,7 +126,7 @@ and must be verified separately from visible chat reports.
 
 ## Claude Code
 
-Use `Monitor` with the shared lifecycle. On each wake, drain pending events and
+Use `Monitor` with the shared lifecycle and `persistent: true`, or its longest timeout where that option is missing. On each wake, drain pending events and
 stream output. Renew expired monitors with fresh validated generation bindings;
 report renewal failures.
 

@@ -147,6 +147,52 @@ ctx_via() {  # tooling-root, command, response
 }
 ctx() { ctx_via "$SHORT_ROOT" "$@"; }
 
+echo
+echo "## Command checkout"
+target="$TMP/command repo"
+git init -q -b target-branch "$target"
+git -C "$target" remote add origin git@github.com:other/target.git
+mkdir "$target/nested"
+target_url=https://github.com/other/target/pull/57
+printf -v target_log '%q' "$(cd "$target" && pwd -P)/.git/pr-watch/$(pr_watch_branch_key target-branch).jsonl"
+
+command_context() {  # event cwd, tool input JSON
+  jq -nc --arg cwd "$1" --argjson input "$2" --arg url "$target_url" \
+    '{cwd:$cwd,tool_input:$input,tool_response:{exit_code:0,output:$url}}' \
+    | STUB_PR_NUMBER='' "$SHORT_ROOT/.agents/hooks/post-remote-write-watch.sh" \
+    | jq -r '.hookSpecificOutput.additionalContext'
+}
+
+check_target() {
+  check_contains "$1 selects the command branch" "$2" "on 'target-branch'"
+  check_contains "$1 uses the command origin" "$2" "$target_url"
+  check_contains "$1 attaches the command journal" "$2" "$target_log"
+}
+input="$(jq -nc --arg dir "$target/nested" --arg other "$REPO" \
+  '{cmd:"gh pr create --draft",workdir:$dir,cwd:$other}')"
+check_target 'PR workdir' "$(command_context "$REPO" "$input")"
+input="$(jq -nc --arg dir "$target" '{command:"git push",cwd:$dir}')"
+check_target 'push tool cwd' "$(command_context "$REPO" "$input")"
+check_target 'push event cwd' "$(command_context "$target" '{"command":"git push"}')"
+
+for invalid in '""' 'false' '"/bad\u0000dir"' \
+  "$(jq -Rn --arg dir "$TMP/missing" '$dir')" "$(jq -Rn --arg dir "$TMP" '$dir')"; do
+  input="$(jq -nc --argjson dir "$invalid" '{command:"git push",workdir:$dir}')"
+  out="$(command_context "$REPO" "$input")" || exit 1
+  check_eq "invalid workdir $invalid cannot attach to event cwd" "$out" ''
+done
+
+# A raw path and a clean symlink to it must never select the shorter sibling.
+newline_repo="$target"$'\n'
+git init -q -b newline-branch "$newline_repo" || exit 1
+git -C "$newline_repo" remote add origin git@github.com:other/newline.git || exit 1
+ln -s "$newline_repo" "$TMP/root-alias" || exit 1
+for dir in "$newline_repo" "$TMP/root-alias"; do
+  input="$(jq -nc --arg dir "$dir" '{cmd:"gh pr create --draft",workdir:$dir}')"
+  out="$(command_context "$REPO" "$input")" || exit 1
+  check_eq "no attachment for $(printf '%q' "$dir") resolving to a multiline path" "$out" ''
+done
+
 ctx_at() { # repo, command, response
   local repo="$1" cmd="$2" response="$3"
   (cd "$repo" && jq -nc --arg c "$cmd" --arg r "$response" \
@@ -2219,16 +2265,17 @@ else
   bad 'context names the stream script and the policy'
 fi
 
-if [[ "$got" == *"kind 'conflict'"* && "$got" == *"confirmed merge conflict"* ]]; then
-  ok 'context tells consumers how to handle conflicts'
+if [[ "$got" == *"confirmed merge conflict"* \
+   && "$(<"$SHORT_ROOT/.agents/watch/consumer-lifecycle.md")" == *"inspect both revisions"* ]]; then
+  ok 'context reports conflicts and its policy says how to handle them'
 else
-  bad 'context tells consumers how to handle conflicts'
+  bad 'context reports conflicts and its policy says how to handle them'
 fi
 
 # An unknown host still gets every attach route: a context that names only Monitor()
 # reads as Claude-only wiring the moment another host registers this hook, and a
 # runtime this hook has not been taught about must degrade to the menu, not a guess.
-if [[ "$got" == *"Monitor({"* && "$got" == *"Codex"* ]]; then
+if [[ "$got" == *"use Monitor"* && "$got" == *"Codex"* ]]; then
   ok 'context names an attach route for every host'
 else
   bad 'context names an attach route for every host'
@@ -2255,15 +2302,15 @@ ctx_as_host() {  # host, command, response
   esac | jq -r '.hookSpecificOutput.additionalContext // ""'
 }
 claude_ctx="$(ctx_as_host claude "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
-if [[ "$claude_ctx" == *"Monitor({"* && "$claude_ctx" != *"Codex"* ]]; then
+if [[ "$claude_ctx" == *"use Monitor"* && "$claude_ctx" != *"Codex"* ]]; then
   ok 'a Claude host is named only the Monitor route'
 else
   badf 'a Claude host is named only the Monitor route' 'got: %.160s' "$claude_ctx"
 fi
 codex_ctx="$(ctx_as_host codex "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
-if [[ "$codex_ctx" == *"Codex: read schedule setup at JSON path"* \
+if [[ "$codex_ctx" == *"Codex: read ../prompts/watch/pr-watch-schedule.md"* \
    && "$codex_ctx" == *"pr-watch-schedule.md"* && "$codex_ctx" != *"every 1 minute"* \
-   && "$codex_ctx" != *"Monitor({"* ]]; then
+   && "$codex_ctx" != *"use Monitor"* ]]; then
   ok 'a Codex host gets watcher schedule setup'
 else
   badf 'a Codex host gets watcher schedule setup' 'got: %.160s' "$codex_ctx"
@@ -2292,21 +2339,43 @@ fi
 
 echo
 echo "## The long-path fallback keeps the PR it resolved"
-# Force compact rendering without exceeding its budget.
-LONG_LINK_PARENT="$TMP/$(printf '%0220d' 0 | tr 0 f)"
-mkdir -p "$LONG_LINK_PARENT"
-ln -s "$REPO_ROOT" "$LONG_LINK_PARENT/t"
+# Size the tooling path so the PR URL lands just over budget; the PR number then fits.
+link_tooling() { # path padding
+  local parent="$TMP/fallback" left="$1" part
+  while (( left > 0 )); do
+    part=$(( left > 200 ? 200 : left ))
+    parent="$parent/$(printf "%0${part}d" 0 | tr 0 f)"
+    left=$(( left - part ))
+  done
+  mkdir -p "$parent"
+  ln -s "$REPO_ROOT" "$parent/t"
+  printf '%s/t' "$parent"
+}
+over_budget_root() { # command, response
+  local short bytes padding
+  short="$(link_tooling 1)" || return 1
+  bytes="$(ctx_via "$short" "$@" | tr -d '\n' | LC_ALL=C wc -c)"
+  bytes=$(( bytes + $(ctx_via "$short" "$@" | wc -l) - 1 ))
+  rm "$short"
+  # The policy and stream paths both contain the root, so each character costs two bytes.
+  padding=$(( (1400 - bytes) / 2 + 2 ))
+  # Every 200-character component after the first also brings a slash.
+  padding=$(( padding - (padding - 1) / 201 ))
+  link_tooling "$padding"
+}
 is_fallback_context() {  # context
-  [[ "$1" == *"Stream command:"* && "$1" != *"using the route below"* ]] \
+  [[ "$1" == *"Stream command:"* && "$1" != *"https://github.com/"* ]] \
     && (( $(LC_ALL=C printf '%s' "$1" | wc -c) <= 1400 ))
 }
-got="$(ctx_via "$LONG_LINK_PARENT/t" "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
+fallback_root="$(over_budget_root "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
+got="$(ctx_via "$fallback_root" "gh pr create -t x" "https://github.com/boxlite-ai/boxlite/pull/1234")"
 if is_fallback_context "$got" && [[ "$got" == *"PR #1234"* && "$got" != *"No open PR"* ]]; then
   ok 'the fallback names the PR read from the create URL'
 else
   badf 'the fallback names the PR read from the create URL' 'got: %.120s' "$got"
 fi
-got="$(STUB_PR_NUMBER="" ctx_via "$LONG_LINK_PARENT/t" "git push" "")"
+fallback_root="$(STUB_PR_NUMBER="" over_budget_root "git push" "")"
+got="$(STUB_PR_NUMBER="" ctx_via "$fallback_root" "git push" "")"
 if is_fallback_context "$got" && [[ "$got" == *"No open PR may exist yet"* ]]; then
   ok 'the fallback without a PR says none may exist yet'
 else

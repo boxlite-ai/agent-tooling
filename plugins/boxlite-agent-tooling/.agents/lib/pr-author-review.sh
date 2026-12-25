@@ -44,7 +44,7 @@ _pr_review_event() {
 _pr_review_state() { # base repository, PR number -> validated JSON snapshot
   local response
   response="$(_pr_review_gh api "repos/$1/pulls/$2")" || return 2
-  jq -ce --arg repo "$1" --argjson number "$2" '
+  jq -ce --arg repo "$1" --argjson number "$2" --arg org "${PR_REVIEW_ALLOWED_ORG:-}" '
     if .number != $number or .base.repo.full_name != $repo or
        (.node_id | type != "string") or (.node_id | length == 0) or
        (.draft | type != "boolean") or
@@ -54,7 +54,10 @@ _pr_review_state() { # base repository, PR number -> validated JSON snapshot
        (.user.login | test("^[A-Za-z0-9][A-Za-z0-9-]*(\\[bot\\])?$") | not) or
        (.user.type != "User" and .user.type != "Bot") or
        (.state != "open" and .state != "closed") then error("invalid PR state")
-    else {id:.node_id,draft,sha:.head.sha,author_id:.user.id,author:.user.login,author_type:.user.type,state} end
+    else {id:.node_id,draft,sha:.head.sha,author_id:.user.id,author:.user.login,author_type:.user.type,state,
+      org:(if $org == ($repo | split("/")[0]) and .base.repo.fork == false and
+              (.base.repo.owner | type == "object" and .type == "Organization" and .login == $org)
+           then $org else "" end)} end
   ' <<<"$response"
 }
 
@@ -78,18 +81,50 @@ _pr_review_draft() { # validated PR node id -> confirmed draft conversion
   ' <<<"$response" >/dev/null
 }
 
-_pr_review_ack() { # author id, SHA; stdin: comment array -> first valid acknowledgment
-  # An edited comment may have been rewritten by a maintainer, not its original author.
-  # Requiring a fresh comment keeps the acknowledgment attributable to the API's user id.
-  jq -c --argjson author "$1" --arg command "/reviewed $2" '
-    [.[] | select(.user.id == $author and .user.type == "User" and
-      (.body | type == "string") and (.body | gsub("^\\s+|\\s+$"; "")) == $command and
-      (.created_at | type == "string") and (.created_at | length > 0) and
-      .created_at == .updated_at)] | first // null'
+_pr_review_members() { # verified base organization -> association mode or current member IDs
+  local ids
+  if [[ -z "$1" ]]; then
+    printf '[]\n'
+  elif [[ -z "${PR_REVIEW_MEMBERS_TOKEN:-}" ]]; then
+    printf '"association"\n'
+  elif ids="$(GH_TOKEN="$PR_REVIEW_MEMBERS_TOKEN" timeout 15 "${GH_BIN:-gh}" api --paginate \
+      "orgs/$1/members?per_page=100" | jq -nce '
+        reduce inputs as $page ({pages:0,ids:[]};
+          if .pages < 100 and ($page | type == "array" and length <= 100 and
+            all(.[]; .type == "User" and (.id | type == "number" and . > 0 and floor == .)))
+          then .pages += 1 | .ids += [$page[].id]
+          else error("invalid or oversized membership list") end)
+        | select(.pages > 0) | .ids')"; then
+    printf '%s\n' "$ids"
+  else
+    printf 'pr-author-review: cannot verify organization membership; checking author only\n' >&2
+    printf '[]\n'
+  fi
 }
 
-_pr_review_comments() { # repository, PR number, author id, SHA -> acknowledgment + prompt
-  local page response count candidate prompt ack=null notice=null
+_pr_review_ack() { # PR state, members, previous candidate; stdin: comment array
+  # An edited comment may have been rewritten by a maintainer, not its original author.
+  # Requiring a fresh comment keeps the acknowledgment attributable to the API's user id.
+  # Stream private IDs before the comments to keep them out of process arguments.
+  { printf '%s\n' "$2"; cat; } | jq -nc --argjson pr "$1" --argjson previous "$3" '
+    input as $members |
+    def author: .user.id == $pr.author_id and $pr.author_type == "User";
+    def member:
+      if $members == "association" then .author_association == "MEMBER"
+      else .user.id as $id | $members | index($id) != null end;
+    input |
+    ("/reviewed " + $pr.sha) as $command |
+    [$previous, (.[] | select(.user.type == "User" and
+      (.user.id | type == "number" and . > 0 and floor == .) and
+      (if .user.id == $pr.author_id then author else member end) and
+      (.body | type == "string") and (.body | gsub("^\\s+|\\s+$"; "")) == $command and
+      (.created_at | type == "string") and (.created_at | length > 0) and
+      .created_at == .updated_at) | {id,user:{id:.user.id}})] |
+    map(select(. != null)) | (map(select(author)) | first) // first // null'
+}
+
+_pr_review_comments() { # repository, PR number, PR state, members -> acknowledgment + prompt
+  local page response count prompt ack=null notice=null
   for ((page=1; page<=10; page++)); do
     response="$(_pr_review_gh api "repos/$1/issues/$2/comments?per_page=100&page=$page")" || return 2
     count="$(jq -er '
@@ -97,8 +132,8 @@ _pr_review_comments() { # repository, PR number, author id, SHA -> acknowledgmen
       elif length > 100 or any(.[]; type != "object" or (.id | type != "number") or
         .id <= 0 or (.id | floor != .)) then error("invalid comments")
       else length end' <<<"$response")" || return 2
-    candidate="$(_pr_review_ack "$3" "$4" <<<"$response")" || return 2
-    [[ "$ack" != null || "$candidate" == null ]] || ack="$candidate"
+    # Prefer the author across every page so membership failures cannot hide their comment.
+    ack="$(_pr_review_ack "$3" "$4" "$ack" <<<"$response")" || return 2
     prompt="$(jq -c '[.[] | select(.user.login == "github-actions[bot]" and
       .user.type == "Bot" and (.body | type == "string") and
       (.body | startswith("<!-- boxlite-agent-tooling:author-review -->\n")))] | first // null' \
@@ -132,11 +167,18 @@ _pr_review_exclusive_head() { # repository, PR number, SHA; 0 unique, 1 shared, 
   _pr_review_error "too many pull requests associated with $1@$3"
 }
 
-_pr_review_prompt() { # repository, PR number, SHA, author login, existing prompt, result, tooling root
-  local body previous id review_question
+_pr_review_prompt() { # repository, PR number, SHA, PR state, existing prompt, result, tooling root
+  local body previous id review_question eligibility
+  eligibility="$(jq -r '
+    if .author_type == "Bot" then
+      if .org == "" then "This repository requires a human PR author to acknowledge the diff."
+      else "A human member of \(.org) can acknowledge this bot-authored PR." end
+    elif .org == "" then "Only @\(.author) can acknowledge this PR."
+    else "@\(.author) or a human member of \(.org) can acknowledge this PR." end
+  ' <<<"$4")" || return 2
   review_question="$(user_question render "$7" pr/pr-review-question)" || return 2
   body="$(user_question render "$7" pr/pr-author-review \
-    "result=$6" "author=$4" "sha=$3" "review_question=$review_question")" || return 2
+    "result=$6" "eligibility=$eligibility" "sha=$3" "review_question=$review_question")" || return 2
   github_writing_check_privacy "$body" >&2 || return 2
   concise_writing_check_summary "$body" >&2 || return 2
   # The comment identity is protocol metadata, independent of editable wording.
@@ -154,7 +196,7 @@ _pr_review_prompt() { # repository, PR number, SHA, author login, existing promp
 }
 
 pr_author_review_run() { # trusted GitHub event file, tooling root
-  local identity kind repo number state latest sha author_id author comments ack notice live
+  local identity kind repo number state latest sha org members comments ack notice live
   local attempt verdict result unique_rc
   [[ -n "$1" && -f "$1" && -r "$1" ]] || {
     _pr_review_error "cannot read event file ${1:-<none>}"; return 2;
@@ -180,31 +222,34 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
     }
     [[ "$(jq -r .state <<<"$state")" == open ]] || return 0
     sha="$(jq -r .sha <<<"$state")"
-    author_id="$(jq -r .author_id <<<"$state")"
-    author="$(jq -r .author <<<"$state")"
+    org="$(jq -r .org <<<"$state")"
     # Revoke any previous success before reads that might fail or reveal a deleted comment.
-    _pr_review_status "$repo" "$number" "$sha" pending "Awaiting author acknowledgment for this commit" || {
+    _pr_review_status "$repo" "$number" "$sha" pending "Awaiting review acknowledgment for this commit" || {
       _pr_review_error "could not publish pending status on $repo@$sha"; return 2;
     }
-    comments="$(_pr_review_comments "$repo" "$number" "$author_id" "$sha")" || {
+    members="$(_pr_review_members "$org")" || return 2
+    comments="$(_pr_review_comments "$repo" "$number" "$state" "$members")" || {
       _pr_review_error "could not read acknowledgments for $repo#$number"; return 2;
     }
     ack="$(jq -c .ack <<<"$comments")"
     notice="$(jq -c .notice <<<"$comments")"
     verdict=pending
-    result="Awaiting the PR author's acknowledgment."
-    if [[ "$ack" != null && "$(jq -r .author_type <<<"$state")" == User ]]; then
+    result="Awaiting acknowledgment of this commit."
+    if [[ "$ack" != null ]]; then
       live="$(_pr_review_gh api "repos/$repo/issues/comments/$(jq -r .id <<<"$ack")")" || {
         _pr_review_error "could not recheck acknowledgment for $repo#$number"; return 2;
       }
-      ack="$(jq -c '[.]' <<<"$live" | _pr_review_ack "$author_id" "$sha")" || {
+      if [[ "$(jq -r .user.id <<<"$ack")" != "$(jq -r .author_id <<<"$state")" ]]; then
+        members="$(_pr_review_members "$org")" || return 2
+      fi
+      live="$(jq -c '[.]' <<<"$live" | _pr_review_ack "$state" "$members" null)" || {
         _pr_review_error "invalid acknowledgment for $repo#$number"; return 2;
       }
-      if [[ "$ack" != null ]]; then
+      if [[ "$live" == "$ack" ]]; then
         _pr_review_exclusive_head "$repo" "$number" "$sha"
         unique_rc=$?
         case "$unique_rc" in
-          0) verdict=success; result="The PR author acknowledged this commit." ;;
+          0) verdict=success; result="Review of this commit was acknowledged." ;;
           1) result="Another open PR shares this commit. Push a distinct commit before acknowledging it." ;;
           *) _pr_review_error "could not verify PRs sharing $repo@$sha"; return 2 ;;
         esac
@@ -219,11 +264,11 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
         _pr_review_error "could not convert $repo#$number to draft"; return 2;
       }
     fi
-    _pr_review_prompt "$repo" "$number" "$sha" "$author" "$notice" "$result" "$2" || {
+    _pr_review_prompt "$repo" "$number" "$sha" "$state" "$notice" "$result" "$2" || {
       _pr_review_error "could not update review instructions for $repo#$number"; return 2;
     }
     if [[ "$verdict" == success ]]; then
-      _pr_review_status "$repo" "$number" "$sha" success "PR author acknowledged this commit" || {
+      _pr_review_status "$repo" "$number" "$sha" success "Review acknowledged for this commit" || {
         _pr_review_error "could not publish success on $repo@$sha"; return 2;
       }
       printf 'Author review acknowledged: %s#%s at %s\n' "$repo" "$number" "$sha"

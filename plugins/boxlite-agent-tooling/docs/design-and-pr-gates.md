@@ -141,7 +141,7 @@ Recorded advice opens the edit gate without a human wait.
 | Design required → design audited | The denial says to research, write, register and audit it without asking; the Stop reminder below continues the turn once. |
 | Design PASS → code | The advice prompt orders implementation once advice records. |
 | Code → commit and push | Guidance, plus the Stop reminder below; no hook can tell finished code from work in progress. |
-| Push → draft PR | The post-push context asks for a draft PR when a feature branch has none. |
+| Push → draft PR | Guidance, plus the post-push context when a feature branch has no PR; that context is silent when watching is off. |
 
 The draft PR request has three limits:
 
@@ -150,6 +150,22 @@ The draft PR request has three limits:
 - The default branch comes from the local `origin/HEAD` pointer; a clone without it treats every branch as a feature branch.
 
 The rule is guidance, not a gate. Gates that ask for a human choice keep their pauses.
+
+### One prompt per gate rule
+
+A rule that a hook prints lives only in the prompt which that hook renders.
+
+- The shared workflow keeps rules an agent needs before any hook runs, such as the size target.
+- Two hooks that report the same outcome render the same file. For example, the PR gate and the Stop hook both render `questions/pr-review-declined` after a review question expires.
+- A prompt shared by several outcomes is worded so that it is true for each of them.
+- A tool that reads `AGENTS.md` without running hooks does not receive hook-only rules.
+
+| Shared prompt | Outcomes it covers |
+| --- | --- |
+| `questions/pr-review-declined` | A declined review, at the reply, the gate and Stop; an expired review, at the gate and Stop |
+| `audit/commit-push-reflection-required` | Repeated commit, push or final-reply audit failures |
+| `watch/watch-attach-compact` | Every attached watcher; long paths replace the PR URL with its number, and paths beyond that attach nothing |
+| `subagent/subagent-intro` | One route or several routes |
 
 ### Stop reminders for a design-gate block and pending work
 
@@ -550,7 +566,7 @@ Trusted base/default-branch `.github/workflows/author-review.yml` invokes `scrip
 | Live state | Result |
 | --- | --- |
 | No current acknowledgment | Pending; convert ready PR to draft and verify mutation identity/state. |
-| Author's new, unedited `/reviewed <full-head-SHA>` comment | Success; preserve draft until manually marked ready. |
+| Eligible human's new, unedited `/reviewed <full-head-SHA>` comment | Success. Preserve draft until manually marked ready. |
 | Changed head or edited/deleted sole acknowledgment | Pending/draft; fresh comment required. |
 | Another open PR shares head | Pending/draft; distinct commit required. |
 | API/malformed state or 1000-comment/PR bound | Pending where writable; handler error. |
@@ -560,7 +576,28 @@ Trusted base/default-branch `.github/workflows/author-review.yml` invokes `scrip
 - Subscribe to PR opened/reopened/synchronize/ready/closed and comment created/edited/deleted; serialize per PR without canceling active runs, five-minute job limit.
 - Recompute live state for human comments, including `/recheck-author-review`; ignore new bot comments, repair edited/deleted instruction comments idempotently.
 - Revoke success before scanning; refetch matching comments, retry head races at most three times, and reject edited comments/bot substitutes.
-- One bot prompt uses the shared review question and writing/privacy checks; the comment is the record, with no separate database/token/App.
+- One bot prompt uses the shared review question and writing/privacy checks. The comment is the record.
 - Require **Author reviewed the PR** from GitHub Actions in branch rules and queue admission; job name **Update author review status** cannot substitute.
 - Exit 0 means acknowledged/irrelevant, 1 awaiting acknowledgment, 2 error; failed writes cannot revoke remote success and need investigation.
 - Forks follow the same rules; SHA acknowledgment asserts review, never proves reading/description quality, and survives body edits; maintainer approval remains separate.
+
+### Optional organization acknowledgments
+
+By default, only a human matching the PR author's numeric GitHub ID qualifies.
+Set `PR_REVIEW_ALLOWED_ORG` in the trusted workflow to the exact organization login of the nonfork base repository.
+For example, `boxlite-ai` lets a human member acknowledge an external contributor's PR or a bot's PR in that organization.
+
+| Membership source | Evidence required on both comment reads |
+| --- | --- |
+| No member token | GitHub reports [MEMBER](https://docs.github.com/en/graphql/reference/issues#commentauthorassociation) on the base repository comment. OWNER and collaborator access alone grant nothing. |
+| `PR_REVIEW_MEMBERS_TOKEN` set | The commenter's numeric ID appears in both complete [organization member lists](https://docs.github.com/en/rest/orgs/members#list-organization-members), regardless of association. |
+
+GitHub can hide private membership from repository tokens. To include private members, supply a separate installation token with organization Members read.
+If minting fails, unset the allowed organization for that run. An empty token alone selects association mode.
+
+The member token only reads membership. A failed, malformed or oversized lookup disables that evidence while authors remain eligible.
+Each lookup allows 15 seconds and 100 pages of 100 members on runners with `timeout`.
+The handler prefers an author across all pages and rechecks the selected comment ID and user ID before success.
+
+Membership and configuration changes take effect at the next reconciliation.
+After disabling delegation, post `/recheck-author-review` on affected open PRs before queue admission. Queued commits retain their admission decision.

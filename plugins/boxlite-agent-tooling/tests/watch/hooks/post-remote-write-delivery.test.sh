@@ -44,13 +44,9 @@ reject_text() {
 
 check_schedule() {
   local rendered="$1" root="$2" prompt_path policy_path prompt
-  if [[ "$rendered" == *'Codex: read schedule setup at JSON path '* ]]; then
-    prompt_path="$(printf '%s\n' "$rendered" | sed -n 's/^.*Codex: read schedule setup at JSON path //p' | jq -er '.')"
-  else
-    require_text "$rendered" 'Codex: read ../prompts/watch/pr-watch-schedule.md relative to policy; follow setup.'
-    policy_path="$(printf '%s\n' "$rendered" | sed -n 's/^Read policy at JSON path \(.*\) before attaching\.$/\1/p' | jq -er '.')"
-    prompt_path="${policy_path%/*}/../prompts/watch/pr-watch-schedule.md"
-  fi
+  require_text "$rendered" 'Codex: read ../prompts/watch/pr-watch-schedule.md relative to policy; follow setup.'
+  policy_path="$(printf '%s\n' "$rendered" | sed -n 's/^Read policy at JSON path \(.*\) before attaching\.$/\1/p' | jq -er '.')"
+  prompt_path="${policy_path%/*}/../prompts/watch/pr-watch-schedule.md"
   [[ "$prompt_path" -ef "$root/.agents/prompts/watch/pr-watch-schedule.md" && -r "$prompt_path" ]]
   prompt="$(cat "$prompt_path")"
   require_text "$prompt" 'one 10-minute heartbeat per chat'
@@ -96,21 +92,20 @@ done
 
 codex_context="$(context codex "$plugin")"
 check_schedule "$codex_context" "$plugin"
-[[ "$codex_context" != *'Monitor({'* ]]
+[[ "$codex_context" != *'use Monitor'* ]]
 claude_context="$(context claude "$plugin")"
-require_text "$claude_context" 'Monitor({'
+require_text "$claude_context" 'Claude: use Monitor'
 [[ "$claude_context" != *'heartbeat'* && "$claude_context" != *'pr-watch-schedule.md'* ]]
 unknown_context="$(context unknown "$plugin")"
 check_schedule "$unknown_context" "$plugin"
-require_text "$unknown_context" 'Monitor({'
+require_text "$unknown_context" 'Claude: use Monitor'
 
-# The compact rendering must retain schedule setup.
+# A long tooling path must retain schedule setup.
 long_parent="$scratch/quoted \"path\" $(printf '%0150d' 0 | tr 0 p)"
 mkdir -p "$long_parent"
 ln -s "$plugin" "$long_parent/plugin"
 compact_context="$(context codex "$long_parent/plugin")"
 check_schedule "$compact_context" "$long_parent/plugin"
-[[ "$compact_context" != *'using the route below'* ]]
 compact_unknown="$(context unknown "$long_parent/plugin")"
 check_schedule "$compact_unknown" "$long_parent/plugin"
 require_text "$compact_unknown" 'Claude: use Monitor'
@@ -120,6 +115,10 @@ lifecycle="$(cat "$plugin/.agents/watch/consumer-lifecycle.md")"
 policy="$(cat "$plugin/.agents/watch/escalation-policy.md")"
 require_text "$lifecycle" 'One active consumer per generation'
 require_text "$lifecycle" 'pr-watch-session.sh'
+require_text "$lifecycle" 'never poll'
+require_text "$lifecycle" 'persistent: true'
+require_text "$lifecycle" 'honor opt-outs'
+require_text "$policy" 'gh run view <run-id> --log-failed'
 require_text "$lifecycle" 'consecutive failures'
 require_text "$lifecycle" 'after reporting'
 require_text "$lifecycle" 'watch_end is not PR closure'
@@ -144,6 +143,5 @@ require_text "$policy" 'never-started jobs'
 require_text "$policy" 'depends on product intent'
 require_text "$policy" 'what changed and why'
 require_text "$policy" 'pre-existing findings in the PR'
-require_text "$unknown_context" 'inspect both revisions'
 [[ "$fail" == 0 ]] || { printf '%d failures\n' "$fail" >&2; exit 1; }
 printf 'PASS: normal, compact, and unknown routes request schedule setup; Claude retains Monitor\n'

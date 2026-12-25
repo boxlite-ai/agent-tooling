@@ -10,6 +10,12 @@ source "$plugin/.agents/lib/verdict-audit-state.sh" || exit 2
 source "$plugin/.agents/lib/question-research.sh" || exit 2
 # shellcheck source=../lib/hook-host.sh
 source "$plugin/.agents/lib/hook-host.sh" || exit 2
+# shellcheck source=../lib/timed-user-prompt.sh
+source "$plugin/.agents/lib/timed-user-prompt.sh" || exit 2
+# shellcheck source=../lib/ordinary-question.sh
+source "$plugin/.agents/lib/ordinary-question.sh" || exit 2
+# shellcheck source=../lib/hook-interactive-prompt.sh
+source "$plugin/.agents/lib/hook-interactive-prompt.sh" || exit 2
 host="$(hook_host_kind)"
 [[ "$host" == claude || "$host" == codex ]] || exit 0
 payload="$(head -c 1048577)" || exit 2
@@ -54,16 +60,29 @@ if scope="$(verdict_audit_scope_from_hook_payload "$payload" "$cwd" 2>/dev/null)
     review="$(user_question review-card "$plugin" "$request")" || exit 2
   fi
 fi
-if [[ "$event" == Stop ]]; then
-  fixed_asks="$(user_question fixed-asks "$plugin")" || exit 2
-fi
-if QUESTION_RECEIPT="$receipt" QUESTION_REVIEW="$review" QUESTION_FIXED_ASKS="$fixed_asks" \
-   python3 -IB "$plugin/scripts/question-research.py" check "${question_epoch:-}" <<<"$payload"; then
-  # Bind a single-use Claude review only after the whole batch passes.
-  if [[ "$host" == claude && "$event" == PreToolUse ]]; then
-    exec bash "$plugin/.agents/hooks/pr-review-question.sh" <<<"$payload"
-  fi
-  exit 0
-fi
+fixed_asks="$(user_question fixed-asks "$plugin")" || exit 2
+card_timer=0
+if [[ "$host" == claude ]] && hook_interactive_prompt_claude_available; then card_timer=1; fi
+entries_file="$(mktemp "${TMPDIR:-/tmp}/ordinary-question.XXXXXX")" || exit 2
+trap 'rm -f "$entries_file"' EXIT
+status=0
+QUESTION_RECEIPT="$receipt" QUESTION_REVIEW="$review" QUESTION_FIXED_ASKS="$fixed_asks" \
+  QUESTION_CARD_TIMER="$card_timer" QUESTION_ORDINARY_OUT="$entries_file" \
+  python3 -IB "$plugin/scripts/question-research.py" check "${question_epoch:-}" <<<"$payload" || status=$?
+case "$status" in
+  0)
+    # Flagged ordinary questions get their own deadline; Stop holds the turn until it passes.
+    if [[ -s "$entries_file" && -n "$scope_args" ]]; then
+      deadlines="$(ordinary_question_path "$cwd" "$scope")" &&
+        ordinary_question add "$deadlines" "$(cat "$entries_file")" >/dev/null || exit 2
+    fi
+    # Bind a single-use Claude review only after the whole batch passes.
+    if [[ "$host" == claude && "$event" == PreToolUse ]]; then
+      rm -f "$entries_file"; trap - EXIT
+      exec bash "$plugin/.agents/hooks/pr-review-question.sh" <<<"$payload"
+    fi
+    exit 0 ;;
+  3) user_question render "$plugin" questions/ordinary-route >&2; exit 2 ;;
+esac
 user_question research "$plugin" "$scope_args" >&2
 exit 2

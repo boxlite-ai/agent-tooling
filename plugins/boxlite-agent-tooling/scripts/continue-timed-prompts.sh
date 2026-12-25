@@ -10,16 +10,41 @@ source "$plugin/.agents/lib/verdict-audit-state.sh"
 source "$plugin/.agents/lib/timed-user-prompt.sh"
 # shellcheck source=../.agents/lib/user-question.sh
 source "$plugin/.agents/lib/user-question.sh"
+# shellcheck source=../.agents/lib/ordinary-question.sh
+source "$plugin/.agents/lib/ordinary-question.sh"
 payload="$(cat)"
 repo="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
 names=(pr-review-request design-decision-request)
 scope="$(verdict_audit_scope_from_hook_payload "$payload" "$repo" 2>/dev/null)" || scope=""
 names+=("commit-audit-decision-request-$scope" "push-audit-decision-request-$scope")
+
+# Ordinary questions bind to the session only; commits and branch switches keep them.
+ordinary_continuation() {
+  local path result reason items
+  [[ -n "$scope" ]] || return 0
+  local cwd
+  cwd="$(jq -r '.cwd // empty' <<<"$payload")"
+  path="$(ordinary_question_path "${cwd:-$repo}" "$scope")" || return 0
+  [[ -e "$path" || -L "$path" ]] || return 0
+  result="$(ordinary_question due "$path")" || exit 2
+  if jq -e '.applied | length > 0' <<<"$result" >/dev/null; then
+    items="$(jq -r '.applied[] | "- " + .question + " → " + .recommendation' <<<"$result")"
+    reason="$(user_question render "$plugin" questions/ordinary-apply "items=$items")" || exit 2
+  elif jq -e '.pending | length > 0' <<<"$result" >/dev/null; then
+    reason="$(user_question render "$plugin" questions/ordinary-wait \
+      "deadline=$(jq -r '[.pending[].deadline] | min' <<<"$result")")" || exit 2
+  else
+    return 0
+  fi
+  jq -nc --arg reason "$reason" '{decision:"block",reason:$reason}'
+  exit 0
+}
+
 present=false
 for name in "${names[@]}"; do
   [[ ! -e "$repo/.agents/state/$name.json" && ! -L "$repo/.agents/state/$name.json" ]] || present=true
 done
-[[ "$present" == true ]] || exit 0
+[[ "$present" == true ]] || { ordinary_continuation; exit 0; }
 session="$(jq -er '.session_id // "" | select(type=="string")' <<<"$payload")" || exit 2
 head="$(git -C "$repo" rev-parse HEAD)" || exit 2
 branch="$(git -C "$repo" branch --show-current)" || exit 2
@@ -56,7 +81,7 @@ for name in "${names[@]}"; do
         keep-blocked)
           reason="$(user_question render "$plugin" design/audit-expired)" || exit 2 ;;
         reflect-again) reason="$(user_question render "$plugin" questions/timed-continue-expired-git-audit)" || exit 2 ;;
-        *) reason="$(user_question render "$plugin" questions/timed-continue-expired-review)" || exit 2 ;;
+        *) reason="$(user_question render "$plugin" questions/pr-review-declined)" || exit 2 ;;
       esac
       timed_user_prompt fallback "$path" "$id" >/dev/null || exit 2 ;;
     *) continue ;;
@@ -64,3 +89,4 @@ for name in "${names[@]}"; do
   jq -nc --arg reason "$reason" '{decision:"block",reason:$reason}'
   exit 0
 done
+ordinary_continuation

@@ -344,6 +344,7 @@ else
   printf 'FAIL owned auditor receives prior findings without advice\n'; fail=$((fail+1))
 fi
 expect_denial 'a converging FAIL 2 asks for a reflection' codex "scripts/design-doc.sh\" reflect"
+expect_denial 'the reflection names the design to update' codex "The next audit of $url waits for a reflection."
 probe_block 'a due reflection records a reflection-due block' reflection-due
 rm -f "$(git -C "$scratch/repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
 two='["critical: research: A","high: research: B"]'

@@ -1,9 +1,9 @@
 ---
 name: audit-reflect
 used-by: .agents/hooks/preflight-design-doc.sh
-placeholders: plugin_root, history_hash, failure_ids, findings
+placeholders: design_url, plugin_root, history_hash, failure_ids, findings
 ---
-The next design audit waits for a reflection. Open findings:
+The next audit of {{design_url}} waits for a reflection. Open findings:
 {{findings}}
 
 1. Compare every failed audit and diagnose why earlier fixes failed.
