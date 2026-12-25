@@ -23,5 +23,5 @@ batch="$(python3 -IB "$plugin/scripts/question-research.py" read "$@")" || exit 
 printf '%s\n' "$batch" | jq -c '.[] | {url,untrusted_source:.body}' || fail 'cannot print sources'
 [[ "$(verdict_audit_read_single_record "$question_epoch_path")" == "$question_epoch" ]] || fail 'prompt changed during research'
 receipt="$(printf '%s' "$batch" | jq -ce --arg epoch "$question_epoch" \
-  '{epoch:$epoch,reads:map(.proof)}')" || fail 'cannot prepare receipt'
+  '{epoch:$epoch,reads:map(.proof),ordinary:map(select(.ordinary).proof)}')" || fail 'cannot prepare receipt'
 printf '%s\n' "$receipt" | verdict_audit_write_atomic "$question_receipt" || fail 'cannot record research'

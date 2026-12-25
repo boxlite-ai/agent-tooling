@@ -19,7 +19,7 @@ Pause only when:
 
 - A gate asks for a human choice: a stopped audit loop, an API compatibility decision, or a disclosure approval.
 - A recorded advice item would change the design's approach or scope.
-- The next action is destructive or cannot be undone.
+- The next action is destructive or cannot be undone, unless an unanswered ordinary question applied it after 5 minutes.
 - The request cannot answer a requirement that changes the result.
 
 ### Understand

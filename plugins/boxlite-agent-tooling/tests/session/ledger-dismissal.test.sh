@@ -50,6 +50,15 @@ omits() { jq -r 'select(.decision == "block") | .reason' <<<"$1" 2>/dev/null | g
 for host in claude codex; do
   repo="$(new_repo "$host")" f1="$(label "$repo" F1)" f2="$(label "$repo" F2)"
 
+  payload="$(jq -nc --arg p "$repo/transcript.jsonl" --arg text "$long_sentence" '
+    {transcript_path:$p,hook_event_name:"Stop",session_id:"s1",stop_hook_active:false,
+      last_assistant_message:({note:$text} | tojson)}')"
+  : > "$repo/transcript.jsonl"
+  out="$(cd "$repo" && BOXLITE_HOOK_HOST="$host" CLAUDE_PROJECT_DIR="$repo" bash "$stop_hook" <<<"$payload" 2>/dev/null)"
+  check "$host: the ledger alone can block a JSON object" \
+    "$(jq -r 'select(.decision == "block") | .reason | split("\n") | length' <<<"$out"):$(omits "$out")" \
+    "1:omits open ledger findings: $f1 $f2"
+
   check "$host: a reply without the labels is asked to list both" \
     "$(omits "$(stop "$host" "$repo" 'Work is done.')")" "omits open ledger findings: $f1 $f2"
   check "$host: a near-miss label does not count" \

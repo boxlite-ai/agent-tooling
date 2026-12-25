@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the public gate with a recording GitHub API double, without remote writes.
 set -uo pipefail
+unset PR_REVIEW_ALLOWED_ORG PR_REVIEW_MEMBERS_TOKEN
 
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 SCRIPT="$PLUGIN_ROOT/scripts/pr-author-review.sh"
@@ -41,6 +42,15 @@ if [[ -n "${STUB_ERROR_STATUS:-}" && "$(jq -r '.state // ""' <<<"$body")" == "$S
   exit 1
 fi
 case "$method $endpoint" in
+  "GET orgs/boxlite-ai/members?"*)
+    [[ "${GH_TOKEN:-}" == test-members ]] || exit 3
+    if [[ -f "$STUB_DIR/members-next.json" ]] && [[ -f "$STUB_DIR/members-read" ]]; then
+      cat "$STUB_DIR/members-next.json"
+    else
+      touch "$STUB_DIR/members-read"
+      cat "$STUB_DIR/members.json"
+    fi
+    ;;
   "GET repos/boxlite-ai/agent-tooling/pulls/7")
     count=0
     [[ ! -f "$STUB_DIR/pr-reads" ]] || count="$(cat "$STUB_DIR/pr-reads")"
@@ -88,10 +98,12 @@ STUB
 chmod +x "$TEST_DIR/gh"
 
 reset_case() {
+  rm -f "$TEST_DIR/members-read"
   rm -f "$TEST_DIR"/*.json "$TEST_DIR/calls" "$TEST_DIR/pr-reads"
   jq -n --arg sha "$HEAD_SHA" --arg repo "$BASE_REPO" '
     {number:7,state:"open",node_id:"PR_test",draft:false,author_association:"CONTRIBUTOR",
-     user:{id:42,login:"author",type:"User"},base:{repo:{full_name:$repo}},
+     user:{id:42,login:"author",type:"User"},base:{repo:{full_name:$repo,fork:false,
+       owner:{login:"boxlite-ai",type:"Organization"}}},
      head:{sha:$sha,ref:"feature",repo:{full_name:"contributor/agent-tooling"}}}' > "$TEST_DIR/pr.json"
   jq -n --arg sha "$OLD_SHA" --arg repo "$BASE_REPO" '
     {action:"opened",repository:{full_name:$repo},pull_request:{number:7,
@@ -329,6 +341,97 @@ acknowledge
 edit_json "$TEST_DIR/pr.json" '.user.type = "Bot"'
 run_gate
 report "a bot PR is not silently exempted" pending
+bot_author_prompt() {
+  pending && jq -se 'any(.[]; (.body.body // "") | contains("requires a human PR author"))' "$TEST_DIR/calls" >/dev/null
+}
+report "author-only instructions do not invite a bot to acknowledge" bot_author_prompt
+
+member_comment() {
+  reset_case
+  acknowledge
+  edit_json "$TEST_DIR/comments-1.json" '.[0] |= (.user = {id:43,type:"User",login:"member"} | .author_association = "MEMBER")'
+}
+with_org() { run_gate PR_REVIEW_ALLOWED_ORG=boxlite-ai "$@"; }
+with_app() { with_org PR_REVIEW_MEMBERS_TOKEN=test-members "$@"; }
+
+member_comment
+run_gate
+report "membership alone cannot opt in a consumer" pending
+member_comment
+run_gate PR_REVIEW_ALLOWED_ORG=contributor
+report "the fork owner cannot delegate on the base" pending
+member_comment
+with_org
+report "a member can acknowledge an external fork" acknowledged_without_draft_write
+member_prompt() {
+  jq -se 'any(.[]; (.body.body // "") | contains("member of boxlite-ai")) and
+    all(.[]; ((.body.description // "") | contains("PR author acknowledged")) | not)' "$TEST_DIR/calls" >/dev/null
+}
+report "the prompt names the organization and success does not claim an author action" member_prompt
+
+member_comment
+edit_json "$TEST_DIR/pr.json" '.user = {id:49,type:"Bot",login:"dependabot[bot]"} | .draft = true'
+with_org
+report "a human member can acknowledge a bot PR without marking ready" acknowledged_without_draft_write
+
+for change in '.user.type="Bot"' '.user.id=null' '.user.id="43"' '.user.id=0' \
+  '.updated_at="later"' '.body="/reviewed 0123456"' 'del(.author_association)' \
+  '.author_association="OWNER"' '.author_association="COLLABORATOR"' \
+  '.author_association="CONTRIBUTOR"' '.author_association="NONE"'; do
+  member_comment
+  edit_json "$TEST_DIR/comments-1.json" ".[0] |= ($change)"
+  comment_event edited
+  edit_json "$TEST_DIR/event.json" '.comment.author_association="MEMBER"'
+  with_org
+  report "event metadata cannot authorize a rejected comment: $change" drafted
+done
+
+for change in '.fork=true' 'del(.owner)' '.owner.type="User"' '.owner.login="elsewhere"'; do
+  member_comment
+  edit_json "$TEST_DIR/pr.json" ".base.repo |= ($change)"
+  with_org
+  report "delegation requires a verified base organization: $change" pending
+done
+
+for change in '.author_association="NONE"' '.user.id=44' '.id=81' '.user.type="Bot"'; do
+  member_comment
+  jq ".[0] | $change" "$TEST_DIR/comments-1.json" > "$TEST_DIR/comment-live.json"
+  with_org
+  report "the same member comment must still qualify on refetch: $change" pending
+done
+
+member_comment
+edit_json "$TEST_DIR/comments-1.json" '.[0].author_association="CONTRIBUTOR"'
+printf '[{"id":50,"type":"User"}]\n[{"id":43,"type":"User"}]\n' > "$TEST_DIR/members.json"
+with_app
+report "a private member is recognized by numeric ID on a later membership page" acknowledged
+
+for response in '[]' '[{"id":"43","type":"User"}]' '[{"id":43,"type":"User"}]\n{}'; do
+  member_comment
+  printf '[{"id":43,"type":"User"}]\n' > "$TEST_DIR/members.json"
+  printf '%b\n' "$response" > "$TEST_DIR/members-next.json"
+  with_app
+  report "the fresh member list must confirm membership even with MEMBER: $response" pending
+done
+
+member_comment
+with_app STUB_ERROR_ENDPOINT=/members
+report "missing membership evidence cannot fall back to MEMBER in App mode" pending
+reset_case
+acknowledge
+with_app STUB_ERROR_ENDPOINT=/members
+report "the author can acknowledge when membership lookup fails" acknowledged
+
+member_comment
+mv "$TEST_DIR/comments-1.json" "$TEST_DIR/delegate.json"
+acknowledge
+mv "$TEST_DIR/comments-1.json" "$TEST_DIR/comments-2.json"
+jq '.[0].id=81 | . + [range(100;199) | {id:.,body:"unrelated"}]' "$TEST_DIR/delegate.json" > "$TEST_DIR/comments-1.json"
+with_org
+author_refetched() {
+  acknowledged && jq -se 'any(.[]; .endpoint | endswith("/comments/80"))' "$TEST_DIR/calls" >/dev/null
+}
+report "a delegate on page one cannot hide the PR author on page two" author_refetched
 
 reset_case
 comment_event deleted
@@ -346,7 +449,7 @@ report "an edited acknowledgment drafts the PR" drafted
 reset_case
 acknowledge
 mv "$TEST_DIR/comments-1.json" "$TEST_DIR/comments-2.json"
-jq -n '[range(1;101) | {id:.,user:{id:43,type:"User"},body:"unrelated"}]' > "$TEST_DIR/comments-1.json"
+jq -n '[range(100;200) | {id:.,user:{id:43,type:"User"},body:"unrelated"}]' > "$TEST_DIR/comments-1.json"
 run_gate
 report "an acknowledgment on the second page is found" acknowledged
 
@@ -493,14 +596,15 @@ name: fixture
 
 Review the current diff.
 
-Fixture author @{{author}} at {{sha}}: {{result}}
+Fixture at {{sha}}: {{result}} {{eligibility}}
 {{review_question}}
 PROMPT
 printf 'First review question\n' > "$fixture_plugin/.agents/prompts/pr/pr-review-question.md"
 prompt_contains_fixture() {
   pending && jq -se --arg sha "$HEAD_SHA" --arg question "$expected_question" '
     any(.[]; .method == "POST" and (.endpoint | endswith("/comments")) and
-      (.body.body | contains("Fixture author @author at " + $sha)) and
+      (.body.body | contains("Fixture at " + $sha)) and
+      (.body.body | contains("Only @author can acknowledge this PR.")) and
       (.body.body | contains($question)) and
       (.body.body | contains("name: fixture") | not))' "$TEST_DIR/calls" >/dev/null
 }

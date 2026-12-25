@@ -39,7 +39,9 @@ Apply `boxlite-clean-code` to implementation trade-offs.
 
 ## Before asking the user
 
-Only ask about a remaining decision. Preserve the required choices, reply format and deadline. Never infer consent.
+Only ask about a remaining decision. Preserve the required choices, reply format and deadline. Never infer consent for fixed approvals.
+
+An ordinary question unanswered for 5 minutes applies its recommendation, even a push or public post. State that recommendation exactly.
 
 For ordinary decisions, offer three distinct options. Give each a concrete pro and con. Recommend only the first and explain which local constraint makes it better than both alternatives.
 
