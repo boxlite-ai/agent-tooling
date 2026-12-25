@@ -18,6 +18,10 @@ import uuid
 
 PLUGIN = Path(__file__).resolve().parent.parent
 REVIEW_SKILLS = ("boxlite-research", "boxlite-design-doc", "boxlite-writing", "boxlite-clean-code")
+# Per stream. Claude prints each tool result twice, so a full 1M-token context is near 8 MB.
+OUTPUT_LIMIT = 16 * 1024 * 1024
+# Two streams and their metadata fit the 65,536-byte diagnostics record.
+DIAGNOSTIC_BYTES = 30000
 sys.dont_write_bytecode = True
 
 
@@ -479,7 +483,8 @@ def run(root, host, phase):
         owner = processes.Owner(directory, task_id, str(Path(sys.executable).resolve()), bash,
                                 PLUGIN / ".agents/hooks/design-worker-group.sh")
         published = False
-        output, errors = b"", b""
+        output, errors = bytearray(), bytearray()
+        guard = IsolationGuard(host)
         try:
             payload = directory / "broker.json"
             payload.write_bytes(encoded(broker_data))
@@ -498,10 +503,9 @@ def run(root, host, phase):
             phase_pending.write_bytes(encoded({"hard_stop": cutoff + 30, "task_id": task_id}))
             os.replace(phase_pending, phase)
             # The exact immutable task is sent only after startup inputs and assignment are pinned.
-            guard = IsolationGuard(host)
-            output, errors = collect(child, task.encode(), cutoff + 30, owner, guard=guard)
-            if child.returncode or len(output) > 1048576 or len(errors) > 1048576:
-                raise ValueError("worker failed or returned excessive output")
+            collect(child, task.encode(), cutoff + 30, owner, guard=guard, streams=(output, errors))
+            if child.returncode:
+                raise ValueError("worker failed")
             if not owner.broker_registered.is_set():
                 raise ValueError("assigned broker did not register with its supervisor")
             if not events_path.is_file() or events_path.stat().st_size > 65536:
@@ -546,11 +550,19 @@ def run(root, host, phase):
             owner.close()
             if not published:
                 try:
-                    bridge(root, "diagnostics", {"task_id": task_id,
-                        "stdout": output.decode(errors="replace")[-16000:], "stderr": errors.decode(errors="replace")[-16000:]})
+                    bridge(root, "diagnostics", {"task_id": task_id, "model": guard.model,
+                        "stdout": newest_text(output), "stderr": newest_text(errors)})
                     bridge(root, "abort", {"task_id": task_id})
                 except (ValueError, subprocess.SubprocessError):
                     pass  # Expiring pending state stays unauthorized after interrupted cleanup.
+
+
+def newest_text(stream):
+    """Return the newest output whose JSON encoding fits its share of the diagnostics record."""
+    text = stream[-DIAGNOSTIC_BYTES:].decode(errors="replace")
+    while len(encoded(text)) > DIAGNOSTIC_BYTES:
+        text = text[len(text) // 8 + 1:]
+    return text
 
 
 class IsolationGuard:
@@ -566,11 +578,14 @@ class IsolationGuard:
     CODEX_PASSIVE_ITEMS = {"agent_message", "reasoning", "todo_list", "error"}
 
     def __init__(self, host):
-        self.host, self.pending, self.violation, self.init_seen = host, b"", None, False
+        self.host, self.pending, self.violation, self.init_seen = host, bytearray(), None, False
         self.model = None
 
     def feed(self, block):
         self.pending += block
+        # Rescanning an unfinished line for every block would cost quadratic time.
+        if b"\n" not in block:
+            return self.violation
         *lines, self.pending = self.pending.split(b"\n")
         for line in lines:
             if self.violation is None and line.strip():
@@ -634,8 +649,9 @@ class IsolationGuard:
         return None if kind in self.CODEX_PASSIVE_ITEMS else "non-broker item: " + str(kind)[:80]
 
 
-def collect(child, task, deadline, owner, phase=None, maximum_deadline=None, guard=None):
-    output, errors = bytearray(), bytearray()
+def collect(child, task, deadline, owner, phase=None, maximum_deadline=None, guard=None, streams=None):
+    """Return the child's bounded output; `streams` lets the caller keep it when collection raises."""
+    output, errors = streams or (bytearray(), bytearray())
     failed = threading.Event()
 
     def drain(stream, target, checked=None):
@@ -643,7 +659,7 @@ def collect(child, task, deadline, owner, phase=None, maximum_deadline=None, gua
             block = stream.read(4096)
             if not block:
                 return
-            if len(target) + len(block) > 1048576:
+            if len(target) + len(block) > OUTPUT_LIMIT:
                 failed.set()
                 child.kill()
                 return

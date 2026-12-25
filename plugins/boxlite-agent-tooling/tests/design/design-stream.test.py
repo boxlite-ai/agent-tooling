@@ -30,10 +30,13 @@ class Streams(unittest.TestCase):
     def test_duplex_channels(self):
         result = self.collect("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.stderr.write('diagnostic')")
         self.assertEqual(result, (b"task", b"diagnostic"))
+    def test_output_of_several_whole_files_is_kept(self):
+        output, _ = self.collect("import sys; sys.stdin.buffer.read(); sys.stdout.buffer.write(b'x'*2097152)")
+        self.assertEqual(len(output), 2097152)
     def test_output_limit_on_each_channel(self):
         for channel in ("stdout", "stderr"):
             with self.subTest(channel=channel), self.assertRaises(ValueError):
-                self.collect("import sys; sys.stdin.buffer.read(); sys."+channel+".buffer.write(b'x'*1048577)")
+                self.collect("import sys; sys.stdin.buffer.read(); sys."+channel+".buffer.write(b'x'*16777217)")
     def test_deadline_and_parent_loss(self):
         for interval,alive,error in ((0.05,True,ValueError),(5,False,InterruptedError)):
             with self.subTest(alive=alive), self.assertRaises(error):

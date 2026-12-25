@@ -111,7 +111,7 @@ if mode == "change-document":
     document["body"] += "\nChanged while reviewing."
     (directory / "document.json").write_text(json.dumps(document))
 if mode == "oversized":
-    print("x" * 1048577)
+    print("x" * 16777217)
     sys.exit(0)
 if mode == "garbage-line":
     print("not a JSON event")
@@ -140,7 +140,10 @@ else:
         init["plugins"].append({"name": "user-plugin", "path": "/home/user/plugin"})
     if mode != "no-init":
         print(json.dumps(init))
-    calls = ["mcp__probe__research_list", "StructuredOutput"] + (["Bash"] if mode == "bash-call" else [])
+    text = {"whole-files": "x" * 2097152, "noisy-bash-call": '"\\\x01\u00e9' * 20000}.get(mode)
+    if text:
+        print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}, ensure_ascii=False))
+    calls = ["mcp__probe__research_list", "StructuredOutput"] + (["Bash"] if mode.endswith("bash-call") else [])
     for name in calls:
         print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name}]}}))
     print(json.dumps({"type": "rate_limit_event"}))

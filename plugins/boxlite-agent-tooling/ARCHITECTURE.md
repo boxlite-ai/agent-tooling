@@ -222,7 +222,7 @@ Claude/Copilot use `skills` and `agents` aliases. Host parity checks Codex's can
 | `.agents/hooks/design-worker-state.sh` | Private snapshot, assignment, human acceptance, and publication transitions under the clone transaction. |
 | `.agents/hooks/design-worker-group.sh` | POSIX leader adapter over the shared in-group controller. |
 | `scripts/design-worker.py` | Exact snapshot identities, installed profiles, canonical tasks, native result parsing, and setup/review supervisors. |
-| `scripts/design-worker-broker.py` | Typed read-only source/history/cache tools over a private Git tree, isolated public prefetch, and a 256 MiB current-text ceiling. |
+| `scripts/design-worker-broker.py` | Typed read-only source/history/cache tools over a private Git tree, isolated public prefetch, a 256 MiB current-text ceiling, and [declared result limits](docs/design-and-pr-gates.md#broker-and-lifetime). |
 | `scripts/design-worker-process.py` | Separate POSIX lifetimes and suspended Windows Job Object assignment. |
 | `.agents/design-worker-policy.json` | Optional CLI version and model pins; optional qualified administrative paths and provider settings. |
 
