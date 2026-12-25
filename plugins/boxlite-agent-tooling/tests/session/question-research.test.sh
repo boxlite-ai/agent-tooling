@@ -10,24 +10,57 @@ export VERDICT_CLASSIFIER_CMD=false VERDICT_AUDITOR_CMD=false
 mkdir -p "$scratch/reader/scripts" "$scratch/reader/.agents" "$scratch/repo" "$scratch/bin"
 cp "$plugin"/scripts/{question-research.sh,question-research.py,design-worker-broker.py} "$scratch/reader/scripts"
 cp -R "$plugin/.agents/lib" "$scratch/reader/.agents/"
-# Replace DNS and the transport process. Keep the production peer and status checks.
+# The reader leaves name lookup to curl, so any Python lookup fails the test. Reserved-address DNS
+# answers cannot block a read. The fake curl records its call and, like curl 7.74, supports
+# no write-out variables newer than the stream and status ones.
 cat >> "$scratch/reader/scripts/design-worker-broker.py" <<'PY'
 
-socket.getaddrinfo = lambda *a, **k: [(2, 1, 6, "", ("8.8.8.8", 443))]
+def _no_lookup(*a, **k):
+    raise OSError("question research must not resolve names")
+socket.getaddrinfo = _no_lookup
 PY
 cat > "$scratch/bin/curl" <<'SH'
 #!/usr/bin/env bash
-case "$*" in
+{ printf '%s\n' "$@"; env; } > "${0%/*}/../curl-call"
+call="$*"
+while [[ $# -gt 0 && "$1" != --write-out ]]; do shift; done
+format="${2-}" stream='%{stderr}' code='%{http_code}'
+finish() { # HTTP status, exit code
+  format="${format//"$stream"/}"
+  format="${format//"$code"/$1}"
+  while [[ "$format" =~ %\{([a-z_]+)\} ]]; do
+    echo "curl: unknown --write-out variable: '${BASH_REMATCH[1]}'" >&2
+    format="${format//"${BASH_REMATCH[0]}"/}"
+  done
+  printf '%s' "$format" >&2
+  exit "$2"
+}
+case "$call" in
   *'private ask'*) exit 3 ;;
-  */empty) printf '8.8.8.8 200\n' >&2; exit ;;
-  */redirect) printf '8.8.8.8 302\n' >&2; exit ;;
-  */fail) exit 22 ;;
+  */empty) finish 200 0 ;;
+  */redirect) finish 302 0 ;;
+  */fail) echo 'curl: (22) The requested URL returned error: 404' >&2; finish 404 22 ;;
+  */slow) echo 'curl: (28) Operation timed out after 5001 milliseconds' >&2; finish 000 28 ;;
+  */large) echo 'curl: (63) Exceeded the maximum allowed file size (65536)' >&2; finish 200 63 ;;
+  */silent) printf 'partial page\n'; finish 200 18 ;;
+  */killed) kill -KILL $$ ;;
+  */untrusted) cat >&2 <<'ERR'
+curl: (60) SSL certificate problem: self-signed certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+ERR
+    finish 000 60 ;;
 esac
 printf 'An example project batches updates.\n'
-printf '8.8.8.8 200\n' >&2
+finish 200 0
 SH
 chmod +x "$scratch/bin/curl"
-export PATH="$scratch/bin:$PATH"
+export PATH="$scratch/bin:$PATH" CURL_CALL="$scratch/curl-call"
+export https_proxy=http://proxy.example:7890 SSL_CERT_FILE=/etc/ssl/custom.pem UNRELATED_SECRET=keep-out
+export SystemRoot='C:\Windows' WINDIR='C:\Windows'
 cd -P "$scratch/repo"
 git init -q
 echo '.agents/state/' > .gitignore
@@ -200,6 +233,38 @@ for bad in http://example.org/ https://user@example.org/ "$url?token=private" "$
   denied run_tool "$valid"
 done
 echo 'PASS failed reads never publish a partial batch'
+
+# Each failure names curl's own cause, and the kept limits reach curl.
+reads_fail_with() {
+  rm -f "$CURL_CALL"
+  if bash "$fixture_reader" "$ask" "$1" >/dev/null 2>"$scratch/err"; then
+    echo "unexpected evidence for $1" >&2; exit 1
+  fi
+  grep -qF "public read failed: $2" "$scratch/err" || { cat "$scratch/err" >&2; exit 1; }
+}
+reads_fail_with "$url/redirect" 'HTTP 302'
+reads_fail_with "$url/fail" 'curl: (22) The requested URL returned error: 404'
+reads_fail_with "$url/slow" 'curl: (28) Operation timed out'
+reads_fail_with "$url/large" 'curl: (63) Exceeded the maximum allowed file size'
+reads_fail_with "$url/untrusted" 'curl: (60) SSL certificate problem: self-signed certificate'
+# A failed exit refuses the page even with a 200 status and no error line.
+reads_fail_with "$url/silent" 'curl exit 18'
+reads_fail_with "$url/killed" 'curl exit -9'
+reads_fail_with https://example.org/owner@example.com 'private identifier or ambiguous locator'
+[[ ! -e "$CURL_CALL" ]]
+echo 'PASS failed reads name their cause and private locators never reach curl'
+
+bash "$fixture_reader" "$ask" "$url" >/dev/null
+for flag in --disable --fail =https --max-redirs --max-time --max-filesize \
+  https_proxy=http://proxy.example:7890 SSL_CERT_FILE=/etc/ssl/custom.pem \
+  'SystemRoot=C:\Windows' 'WINDIR=C:\Windows'; do
+  grep -qxF -- "$flag" "$CURL_CALL" || { echo "curl missed $flag" >&2; exit 1; }
+done
+grep -qx -- 65536 "$CURL_CALL"
+if grep -qE -- '^(--resolve|--noproxy|--proxy|UNRELATED_SECRET=)' "$CURL_CALL"; then
+  echo 'curl received pinning, a proxy override or an unrelated variable' >&2; exit 1
+fi
+echo 'PASS reads use the local resolver and proxy with the kept limits'
 
 # Check the published line against both the field parser and Stop's writing limits.
 example="$(sed -n 's/^> \(Recommendation — .*\)$/\1/p' "$plugin/docs/timed-confirmations.md")"

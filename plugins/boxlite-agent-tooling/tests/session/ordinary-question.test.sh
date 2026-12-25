@@ -10,10 +10,8 @@ export VERDICT_CLASSIFIER_CMD=false VERDICT_AUDITOR_CMD=false
 mkdir -p "$scratch/reader/scripts" "$scratch/reader/.agents" "$scratch/repo" "$scratch/bin"
 cp "$plugin"/scripts/{question-research.sh,question-research.py,design-worker-broker.py} "$scratch/reader/scripts"
 cp -R "$plugin/.agents/lib" "$scratch/reader/.agents/"
-# Replace DNS and the transport process; keep the production peer and status checks.
-printf '\nsocket.getaddrinfo = lambda *a, **k: [(2, 1, 6, "", ("8.8.8.8", 443))]\n' \
-  >> "$scratch/reader/scripts/design-worker-broker.py"
-printf '#!/usr/bin/env bash\nprintf "An example project batches updates.\\n"\nprintf "8.8.8.8 200\\n" >&2\n' \
+# Replace the transport process; keep the production exit and status checks.
+printf '#!/usr/bin/env bash\nprintf "An example project batches updates.\\n"\nprintf "\\n200" >&2\n' \
   > "$scratch/bin/curl"
 chmod +x "$scratch/bin/curl"
 export PATH="$scratch/bin:$PATH"

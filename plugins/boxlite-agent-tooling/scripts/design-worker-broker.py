@@ -34,6 +34,14 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+class CommandFailed(ValueError):
+    """A finished command whose exit code was not a success."""
+
+    def __init__(self, code, errors):
+        super().__init__("operation failed")
+        self.code, self.errors = code, errors
+
+
 def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=subprocess.DEVNULL,
             truncate=False, success=(0,)):
     """Bound stdout while it streams, including responses without Content-Length.
@@ -76,11 +84,12 @@ def bounded(command, *, timeout=10, maximum=LIMIT, env=None, cwd=None, stdin=sub
                 return bytes(output), bytes(errors)
             raise ValueError("operation output exceeds limit")
         if code not in success:
-            raise ValueError("operation failed")
+            raise CommandFailed(code, bytes(errors))
         return bytes(output), bytes(errors)
 
 
-def public_fetch(url, curl, identifiers=()):
+def public_locator(url, identifiers=()):
+    """Refuse locators that are not plain HTTPS or that carry private identifiers."""
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.port not in (None, 443) or parsed.fragment or len(url) > 2048
@@ -97,6 +106,12 @@ def public_fetch(url, curl, identifiers=()):
                    for value in private if value)
             or not re.fullmatch(r"[A-Za-z0-9.-]+", parsed.hostname)):
         raise ValueError("private identifier or ambiguous locator")
+    return parsed
+
+
+def public_fetch(url, curl, identifiers=()):
+    """Read from a pinned public address only: design workers have no other network path."""
+    parsed = public_locator(url, identifiers)
     addresses = queue.Queue()
 
     def resolve():

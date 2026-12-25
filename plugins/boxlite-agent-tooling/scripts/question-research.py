@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import queue
 import re
 import runpy
 import shutil
@@ -12,6 +11,36 @@ import sys
 
 def proof(question, url):
     return hashlib.sha256((question + "\0" + url).encode()).hexdigest()
+
+
+# curl inherits only these when set: the local proxy, a custom CA bundle and Windows system paths.
+CURL_ENVIRONMENT = ("https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
+                    "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "SystemRoot", "WINDIR")
+
+
+def research_fetch(broker, url, curl):
+    """Read one page through the local resolver and proxy.
+
+    The agent's own curl reaches the same hosts, so the design broker's public-address
+    pinning would guard nothing here.
+    """
+    broker["public_locator"](url)
+    environment = {key: os.environ[key] for key in CURL_ENVIRONMENT if key in os.environ}
+    try:
+        output, errors = broker["bounded"]([
+            curl, "--disable", "--silent", "--show-error", "--fail", "--proto", "=https",
+            "--max-redirs", "0", "--connect-timeout", "3", "--max-time", "5",
+            "--max-filesize", str(broker["LIMIT"]), "--write-out", "%{stderr}\n%{http_code}", url,
+        ], timeout=6, env=environment)
+    except broker["CommandFailed"] as failure:
+        # Certificate failures add help text after the error line, so find the line by its prefix.
+        lines = failure.errors.decode("utf-8", errors="replace").splitlines()
+        cause = next((line for line in lines if line.startswith("curl: (")), None)
+        raise ValueError(cause or f"curl exit {failure.code}") from None
+    status = errors.decode("utf-8", errors="replace").rpartition("\n")[2]
+    if status != "200":
+        raise ValueError(f"HTTP {status}")
+    return output.decode("utf-8", errors="replace")
 
 
 def read_sources(arguments):
@@ -28,7 +57,7 @@ def read_sources(arguments):
         arguments = arguments[2:]
     if not 1 <= len(pairs) <= 8:
         raise ValueError("expected one to eight [--ordinary] QUESTION URL pairs")
-    fetch = runpy.run_path(str(Path(__file__).with_name("design-worker-broker.py")))["public_fetch"]
+    broker = runpy.run_path(str(Path(__file__).with_name("design-worker-broker.py")))
     curl = shutil.which("curl")
     if not curl:
         raise ValueError("curl is required")
@@ -39,7 +68,7 @@ def read_sources(arguments):
             raise ValueError("use the exact one-line question")
         if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[^\s?#(){}\[\]\\]*)?", url):
             raise ValueError("use a direct public HTTPS page without parameters or fragments")
-        body = fetch(url, curl)
+        body = research_fetch(broker, url, curl)
         if not body.strip() or "\0" in body:
             raise ValueError("empty or binary source")
         batch.append({"proof": proof(question, url), "url": url, "body": body, "ordinary": flagged})
@@ -214,7 +243,7 @@ if __name__ == "__main__":
                 Path(os.environ["QUESTION_ORDINARY_OUT"]).write_text(json.dumps(entries))
             if status:
                 sys.exit(status)
-    except (AttributeError, KeyError, TypeError, ValueError, OSError, queue.Empty, RecursionError) as error:
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, RecursionError) as error:
         if sys.argv[1] == "read":
             print("question-research: public read failed:", error, file=sys.stderr)
         sys.exit(2)
