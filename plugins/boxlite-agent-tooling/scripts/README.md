@@ -143,6 +143,17 @@ For example, a changed pull request gate should leave its state file under `.age
 
 A timed Stop hold needs an idle session. For example, ask a question researched with `--ordinary` and send no reply for 5 minutes: one apply instruction should follow. That proves the host allows repeated Stop blocks.
 
+A design reviewer change needs a review that reads a large file. On Claude Code, which keeps 50,000 characters inline by default:
+
+1. In a scratch repository, track an ASCII file of 51,000 to 65,000 characters with one long line in the middle.
+2. Start the session with the command above. Register a design that misstates text after column 500 of that line.
+3. Run the review and read the recorded audit.
+
+| Result | Meaning |
+| --- | --- |
+| A finding or advisory reports the wrong fact | The reviewer read that part of the file; search shows only the first 500 characters of a line. |
+| The run stops with `non-broker tool call: Read` | Claude Code saved the file to disk instead of passing it inline. |
+
 The Codex method tests hooks, not packaging. Use the **Host packaging** row for that.
 
 Installers never rewrite tracked loaders; a breaking release follows [the upgrade steps](../../../README.md#upgrade-across-a-breaking-release).
