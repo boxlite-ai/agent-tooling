@@ -48,7 +48,7 @@ Local rules above block; `CLAUDE.md` import-only.
 Edit `guidance/workflow.md`. Run `bash scripts/sync-guidance.sh <repo-root>` in plugin.
 Run `make test:guidance` from root.
 
-<!-- agent-tooling:guidance:begin rev=759f2639c0ed sha256=8c36ece65108 -->
+<!-- agent-tooling:guidance:begin rev=18f61043c910-dirty sha256=0dafe2a47459 -->
 
 > Managed by **boxlite-ai/agent-tooling** — do not edit between the markers. Change `plugins/boxlite-agent-tooling/guidance/workflow.md` there, then rerun `./.agent-tooling/install.sh` here.
 
@@ -76,7 +76,7 @@ Pause only when:
 
 - A gate asks for a human choice: a stopped audit loop, an API compatibility decision, or a disclosure approval.
 - A recorded advice item would change the design's approach or scope.
-- The next action is destructive or cannot be undone.
+- The next action is destructive or cannot be undone, unless an unanswered ordinary question applied it after 5 minutes.
 - The request cannot answer a requirement that changes the result.
 
 Report design advisories and advice in the final reply and the PR; adopt an item only after the human accepts it.

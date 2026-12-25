@@ -84,18 +84,22 @@ else
   classified="$(payload_string last_assistant_message | classify_reply)" || exit 2
 fi
 last_assistant_message="${classified#*:}"
+# Every Stop records flagged ordinary questions; only the first Stop asks for corrections.
+research_reason=''
+if [[ "$classified" != object:* && -n "$last_assistant_message" &&
+      ( "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ) ]]; then
+  research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
+    jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
+  if ! research_output="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
+    research_reason="${research_output:-Question research check unavailable.}"
+  fi
+fi
 if [[ "$stop_hook_active" != true && -n "$last_assistant_message" ]]; then
   corrections=()
   if [[ "$classified" != object:* ]]; then
     structure_hint=''
     # Stop can request a correction, but it cannot retract already streamed text.
-    if [[ "$last_assistant_message" == *'?'* || "$last_assistant_message" == *'？'* ]]; then
-      research_payload="$(printf '%s\n%s' "$(jq -c '{session_id,cwd}' <<<"$raw_payload")" "$last_assistant_message" |
-        jq -Rnc 'input | fromjson + {hook_event_name:"Stop",last_assistant_message:([inputs] | join("\n"))}')" || exit 2
-      if ! research_reason="$(bash "$hooks_dir/question-research.sh" <<<"$research_payload" 2>&1)"; then
-        corrections+=("${research_reason:-Question research check unavailable.}")
-      fi
-    fi
+    [[ -z "$research_reason" ]] || corrections+=("$research_reason")
     if ! reply_summary_is_short "$last_assistant_message" \
        && ! summary_error="$(concise_writing_check_summary "$last_assistant_message" first 39)"; then
       corrections+=("$summary_error")
