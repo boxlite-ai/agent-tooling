@@ -56,6 +56,11 @@ check_eq "canonical guidance renders" "$?" 0
 CANON="$TMP/rendered-workflow.md"
 block_content "$R/AGENTS.md" > "$CANON"
 
+# No hook prints these handoffs after an overrule or when watching is off, so the workflow must.
+for handoff in 'overruled design starts coding' 'is committed and pushed' 'a push gets a draft PR'; do
+  grep -Fq "$handoff" "$CANON" && ok "canonical hands off: $handoff" || bad "canonical hands off: $handoff"
+done
+
 echo "## The canonical document is small and domain-neutral"
 lines="$(wc -l < "$CANON" | tr -d ' ')"
 [[ "$lines" -le 150 ]] && ok "canonical stays within the 150-line budget ($lines)" \

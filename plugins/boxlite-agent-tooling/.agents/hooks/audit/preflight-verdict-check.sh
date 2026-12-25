@@ -643,7 +643,7 @@ require_audit_reflection() {
     exit 0
   fi
   if [[ "$(jq -r '.reflection_due // false' <<<"$history")" == true ]]; then
-    reflection_instruction="$(subagent_prompt audit/verdict-reflection-required "$tooling_root" \
+    reflection_instruction="$(subagent_prompt audit/commit-push-reflection-required "$tooling_root" \
       "history_path=$(jq -r .state_path <<<"$history")" "tooling_root=$tooling_root")" || exit 2
     block "$reflection_instruction"
   fi

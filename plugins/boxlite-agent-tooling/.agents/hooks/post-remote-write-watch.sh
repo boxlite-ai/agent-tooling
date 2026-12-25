@@ -736,42 +736,29 @@ if (( branch_count > 1 || omitted_ref_count > 0 )); then
 fi
 # shellcheck source=../lib/subagent.sh
 source "$tooling_root/.agents/lib/subagent.sh" || exit 1
-# Keep host-specific setup within the context budget.
-schedule_prompt_path_json="$(jq -Rn --arg path "$tooling_root/.agents/prompts/watch/pr-watch-schedule.md" '$path')"
-codex_attach_line="$(subagent_prompt watch/watch-attach-codex "$tooling_root" \
-  "schedule_prompt_path_json=$schedule_prompt_path_json")" || exit 1
-codex_compact_line="$(subagent_prompt watch/watch-attach-codex-compact "$tooling_root")" || exit 1
+claude_attach_line="$(subagent_prompt watch/watch-attach-claude-compact "$tooling_root")" || exit 1
+codex_attach_line="$(subagent_prompt watch/watch-attach-codex-compact "$tooling_root")" || exit 1
 if [[ -n "$guarded_pr_url" ]]; then
   codex_attach_line='Codex: run the stream in the active shell session. Drain it as the task continues.'
-  codex_compact_line="$codex_attach_line"
 fi
-host_kind="$(hook_host_kind)"
-case "$host_kind" in
-  claude)
-    attach_line="$(subagent_prompt watch/watch-attach-claude "$tooling_root")" || exit 1
-    compact_attach_line="$(subagent_prompt watch/watch-attach-claude-compact "$tooling_root")" || exit 1 ;;
-  codex)
-    attach_line="$codex_attach_line"
-    compact_attach_line="$codex_compact_line" ;;
-  *)
-    attach_line="$(subagent_prompt watch/watch-attach-claude "$tooling_root")" || exit 1
-    attach_line+=" ${codex_attach_line}"
-    compact_attach_line="$(subagent_prompt watch/watch-attach-claude-compact "$tooling_root")" || exit 1
-    compact_attach_line+=" ${codex_compact_line}" ;;
+case "$(hook_host_kind)" in
+  claude) attach_line="$claude_attach_line" ;;
+  codex) attach_line="$codex_attach_line" ;;
+  *) attach_line="$claude_attach_line $codex_attach_line" ;;
 esac
 
-context="$(subagent_prompt watch/watch-attach "$tooling_root" \
-  "branch_line=$branch_line" "pr_line=$pr_line" "policy_path_json=$policy_path_json" \
-  "stream_command=$stream_command" "attach_line=$attach_line")" || exit 1
+render_attach_context() { # PR line
+  subagent_prompt watch/watch-attach-compact "$tooling_root" \
+    "branch_line=$branch_line" "compact_pr_line=$1" "policy_path_json=$policy_path_json" \
+    "stream_command=$stream_command" "compact_attach_line=$attach_line"
+}
+context="$(render_attach_context "$pr_line")" || exit 1
 
 context_max_bytes=1400
 context_bytes="$(LC_ALL=C printf '%s' "$context" | wc -c | tr -d ' ')"
 if (( context_bytes > context_max_bytes )); then
   # Preserve the exact command and resolved PR when paths exhaust the budget.
-  context="$(subagent_prompt watch/watch-attach-compact "$tooling_root" \
-    "branch_line=$branch_line" "compact_pr_line=$compact_pr_line" \
-    "policy_path_json=$policy_path_json" "stream_command=$stream_command" \
-    "compact_attach_line=$compact_attach_line")" || exit 1
+  context="$(render_attach_context "$compact_pr_line")" || exit 1
 fi
 
 # Recheck dynamic paths; raw replay cannot safely replace generation binding.

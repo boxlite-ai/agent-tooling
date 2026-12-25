@@ -1,6 +1,6 @@
 ---
 name: pr-watch-schedule
-used-by: .agents/prompts/watch/watch-attach-codex.md
+used-by: .agents/prompts/watch/watch-attach-codex-compact.md
 placeholders: KEEPALIVE_PATH_JSON, TARGETS_JSON
 ---
 # PR watcher schedule

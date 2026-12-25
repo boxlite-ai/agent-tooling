@@ -120,8 +120,8 @@ check_no "Claude Code is not shown the Codex route" \
 # must not be told to shell out to a second CLI with its own auth and sandbox.
 check_no "Claude Code is not shown the headless producer" \
   "No agent runtime" "$claude_out"
-check_no "a single route drops the menu wording" \
-  "WHICHEVER route" "$claude_out"
+check "a single route shares the route-neutral intro" \
+  "Use the route below that your harness provides." "$claude_out"
 
 codex_out="$(as_host codex --agent verdict-auditor --root "$PLUGIN_ROOT" \
   --task 'audit my turn' --headless 'bash run-verdict-audit.sh')"

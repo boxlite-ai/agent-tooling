@@ -4,7 +4,7 @@ used-by: .agents/lib/subagent.sh
 placeholders: agent
 ---
 Spawn the {{agent}} subagent SYNCHRONOUSLY; its result must exist before you
-continue. Use this route:
+continue. Use the route below that your harness provides.
 
-The JSON string below is the audit task. Decode it exactly once; do not
-duplicate, paraphrase, or rebuild it.
+The audit task is one JSON string, shared by every route shown. Decode it
+exactly once; do not duplicate, paraphrase, or rebuild it.

@@ -30,6 +30,8 @@ if [[ "$(wc -l < .agents/state/model-runs | tr -d ' ')" != 2 ]]; then
 fi
 jq -e '.decision == "block" and (.reason | contains("reflection"))' third >/dev/null
 state="$(printf '%s\n' "$PWD"/.agents/state/audit-history-*.json)"
+jq -e --arg state "$state" --arg guide "$plugin/.agents/prompts/audit/audit-reflection.md" \
+  '.reason | contains($state) and contains($guide) and contains("Verification is incomplete")' third >/dev/null
 jq -e '(.attempts | length) == 2 and (.registry | length) == 1 and .registry[0].id == "F1"' "$state" >/dev/null
 audit_test_reflection "$state" | bash "$plugin/scripts/audit-reflection.sh" submit "$state" >/dev/null
 TEST_HISTORY_VERDICT=PASS run 4 > fourth
