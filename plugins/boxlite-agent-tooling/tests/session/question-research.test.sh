@@ -11,7 +11,8 @@ mkdir -p "$scratch/reader/scripts" "$scratch/reader/.agents" "$scratch/repo" "$s
 cp "$plugin"/scripts/{question-research.sh,question-research.py,design-worker-broker.py} "$scratch/reader/scripts"
 cp -R "$plugin/.agents/lib" "$scratch/reader/.agents/"
 # The reader leaves name lookup to curl, so any Python lookup fails the test. Reserved-address DNS
-# answers cannot block a read. The fake curl records its call and prints curl's exit and status line.
+# answers cannot block a read. The fake curl records its call and, like curl 7.74, supports
+# no write-out variables newer than the stream and status ones.
 cat >> "$scratch/reader/scripts/design-worker-broker.py" <<'PY'
 
 def _no_lookup(*a, **k):
@@ -21,13 +22,28 @@ PY
 cat > "$scratch/bin/curl" <<'SH'
 #!/usr/bin/env bash
 { printf '%s\n' "$@"; env; } > "${0%/*}/../curl-call"
-case "$*" in
+call="$*"
+while [[ $# -gt 0 && "$1" != --write-out ]]; do shift; done
+format="${2-}" stream='%{stderr}' code='%{http_code}'
+finish() { # HTTP status, exit code
+  format="${format//"$stream"/}"
+  format="${format//"$code"/$1}"
+  while [[ "$format" =~ %\{([a-z_]+)\} ]]; do
+    echo "curl: unknown --write-out variable: '${BASH_REMATCH[1]}'" >&2
+    format="${format//"${BASH_REMATCH[0]}"/}"
+  done
+  printf '%s' "$format" >&2
+  exit "$2"
+}
+case "$call" in
   *'private ask'*) exit 3 ;;
-  */empty) printf '\n0 200\n' >&2; exit ;;
-  */redirect) printf '\n0 302\n' >&2; exit ;;
-  */fail) printf 'curl: (22) The requested URL returned error: 404\n\n22 404\n' >&2; exit 22 ;;
-  */slow) printf 'curl: (28) Operation timed out after 5001 milliseconds\n\n28 000\n' >&2; exit 28 ;;
-  */large) printf 'curl: (63) Exceeded the maximum allowed file size (65536)\n\n63 200\n' >&2; exit 63 ;;
+  */empty) finish 200 0 ;;
+  */redirect) finish 302 0 ;;
+  */fail) echo 'curl: (22) The requested URL returned error: 404' >&2; finish 404 22 ;;
+  */slow) echo 'curl: (28) Operation timed out after 5001 milliseconds' >&2; finish 000 28 ;;
+  */large) echo 'curl: (63) Exceeded the maximum allowed file size (65536)' >&2; finish 200 63 ;;
+  */silent) printf 'partial page\n'; finish 200 18 ;;
+  */killed) kill -KILL $$ ;;
   */untrusted) cat >&2 <<'ERR'
 curl: (60) SSL certificate problem: self-signed certificate
 More details here: https://curl.se/docs/sslcerts.html
@@ -35,13 +51,11 @@ More details here: https://curl.se/docs/sslcerts.html
 curl failed to verify the legitimacy of the server and therefore could not
 establish a secure connection to it. To learn more about this situation and
 how to fix it, please visit the webpage mentioned above.
-
-60 000
 ERR
-    exit 60 ;;
+    finish 000 60 ;;
 esac
 printf 'An example project batches updates.\n'
-printf '\n0 200\n' >&2
+finish 200 0
 SH
 chmod +x "$scratch/bin/curl"
 export PATH="$scratch/bin:$PATH" CURL_CALL="$scratch/curl-call"
@@ -233,6 +247,9 @@ reads_fail_with "$url/fail" 'curl: (22) The requested URL returned error: 404'
 reads_fail_with "$url/slow" 'curl: (28) Operation timed out'
 reads_fail_with "$url/large" 'curl: (63) Exceeded the maximum allowed file size'
 reads_fail_with "$url/untrusted" 'curl: (60) SSL certificate problem: self-signed certificate'
+# A failed exit refuses the page even with a 200 status and no error line.
+reads_fail_with "$url/silent" 'curl exit 18'
+reads_fail_with "$url/killed" 'curl exit -9'
 reads_fail_with https://example.org/owner@example.com 'private identifier or ambiguous locator'
 [[ ! -e "$CURL_CALL" ]]
 echo 'PASS failed reads name their cause and private locators never reach curl'

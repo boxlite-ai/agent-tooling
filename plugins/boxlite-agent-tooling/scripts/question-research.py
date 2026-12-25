@@ -26,17 +26,18 @@ def research_fetch(broker, url, curl):
     """
     broker["public_locator"](url)
     environment = {key: os.environ[key] for key in CURL_ENVIRONMENT if key in os.environ}
-    output, errors = broker["bounded"]([
-        curl, "--disable", "--silent", "--show-error", "--fail", "--proto", "=https",
-        "--max-redirs", "0", "--connect-timeout", "3", "--max-time", "5",
-        "--max-filesize", str(broker["LIMIT"]), "--write-out", "%{stderr}\n%{exitcode} %{http_code}", url,
-    ], timeout=6, env=environment, success=range(256))
-    lines = [line for line in errors.decode("utf-8", errors="replace").splitlines() if line.strip()]
-    code, _, status = (lines[-1] if lines else "").partition(" ")
-    if code != "0":
+    try:
+        output, errors = broker["bounded"]([
+            curl, "--disable", "--silent", "--show-error", "--fail", "--proto", "=https",
+            "--max-redirs", "0", "--connect-timeout", "3", "--max-time", "5",
+            "--max-filesize", str(broker["LIMIT"]), "--write-out", "%{stderr}\n%{http_code}", url,
+        ], timeout=6, env=environment)
+    except broker["CommandFailed"] as failure:
         # Certificate failures add help text after the error line, so find the line by its prefix.
+        lines = failure.errors.decode("utf-8", errors="replace").splitlines()
         cause = next((line for line in lines if line.startswith("curl: (")), None)
-        raise ValueError(cause or f"curl exit {code or 'unknown'}")
+        raise ValueError(cause or f"curl exit {failure.code}") from None
+    status = errors.decode("utf-8", errors="replace").rpartition("\n")[2]
     if status != "200":
         raise ValueError(f"HTTP {status}")
     return output.decode("utf-8", errors="replace")

@@ -11,7 +11,7 @@ mkdir -p "$scratch/reader/scripts" "$scratch/reader/.agents" "$scratch/repo" "$s
 cp "$plugin"/scripts/{question-research.sh,question-research.py,design-worker-broker.py} "$scratch/reader/scripts"
 cp -R "$plugin/.agents/lib" "$scratch/reader/.agents/"
 # Replace the transport process; keep the production exit and status checks.
-printf '#!/usr/bin/env bash\nprintf "An example project batches updates.\\n"\nprintf "\\n0 200\\n" >&2\n' \
+printf '#!/usr/bin/env bash\nprintf "An example project batches updates.\\n"\nprintf "\\n200" >&2\n' \
   > "$scratch/bin/curl"
 chmod +x "$scratch/bin/curl"
 export PATH="$scratch/bin:$PATH"
