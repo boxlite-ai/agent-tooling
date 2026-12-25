@@ -141,6 +141,8 @@ Run the checkout's hooks in a real session before releasing them.
 
 For example, a changed pull request gate should leave its state file under `.agents/state/` after the session tries to open a pull request. If the file is missing, first check that the hooks loaded.
 
+A timed Stop hold needs an idle session. For example, ask a question researched with `--ordinary` and send no reply for 5 minutes: one apply instruction should follow. That proves the host allows repeated Stop blocks.
+
 The Codex method tests hooks, not packaging. Use the **Host packaging** row for that.
 
 Installers never rewrite tracked loaders; a breaking release follows [the upgrade steps](../../../README.md#upgrade-across-a-breaking-release).
