@@ -86,7 +86,7 @@ Version 1 records may omit `shrink`; absence denotes an unused action.
 Upgrades preserve completed referee results and consumed reservations.
 Unknown fields and malformed reservations still reject.
 
-Shrinking prepares a local design draft, preserves the captured original requirements and findings, and retains public-text approval requirements.
+Shrinking prepares a local design draft and preserves the captured original requirements and findings.
 Record removed scope, affected sections, preserved requirements, and exact finding IDs through `design-doc.sh shrink FILE` after publication.
 
 The gate binds this metadata to the current provider snapshot and requires a complete ordinary audit of the resulting candidate.

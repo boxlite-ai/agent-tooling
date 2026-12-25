@@ -108,11 +108,9 @@ Tasks supply deadlines and frame untrusted records.
 
 Mechanism and trade-off gaps keep their usual severity.
 
-Required design, commit and push reviews run automatically under the [disclosure policy](../guidance/workflow.md#disclosure).
+Required design, commit and push reviews run automatically.
 Reviewers may receive private task inputs, including the design, research log, checkout paths, session identifiers and source evidence.
-For example, changing a staged file can require a fresh audit without another disclosure prompt.
-
-Publication and optional delegation need separate authority.
+For example, changing a staged file can require a fresh audit without another prompt.
 
 In Notion, place the Markdown table in a top-level code block.
 
@@ -229,29 +227,17 @@ A design finding repeats when its exact line returns; a history gate counts any 
 | Edited content, same URL | Carry last FAIL's findings into the next task. |
 | Converging FAIL: fewer blocking findings than the previous FAIL | Require reflection matching `.agents/lib/audit-reflection-contract.jq`, then audit again without a question. |
 | Eligible stalled high-only FAIL with an unused referee | Reserve one fresh referee; ordinary audit authority remains required. |
-| Eligible churning high-only FAIL with an unused Shrink | Reserve a smaller local draft; approved publication and complete ordinary review remain required. |
+| Eligible churning high-only FAIL with an unused Shrink | Reserve a smaller local draft; publication and complete ordinary review remain required. |
 | Non-converging FAIL without automatic recovery, eighth FAIL, or FAIL after reflection choice | Stop as INCOMPLETE and ask for a human decision. |
-| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft. Covers [posting it](#posting-after-a-design-decision). |
-| Reflect again | Require reflection, then permit one more audit. Covers [posting the revision](#posting-after-a-design-decision). |
+| Redesign | Without recovery, reset the count; otherwise preserve actions and their failure budget; require a fresh draft and post it to the design URL. |
+| Reflect again | Require reflection, post the revision to the design URL, then permit one more audit. |
 | Overrule | Record `OVERRIDDEN`; retained `overruled:` findings are not re-raised. |
 | No answer after five minutes | Keep edits blocked. |
 
 The prompt hook records the human's first-line `design-decision: <request-id> <choice> <reason>` after checking the current request.
 
-#### Posting after a design decision
-
-One typed Redesign or Reflect again also approves posting the result, so the human decides once.
-
-| State | Posting to that design URL |
-| --- | --- |
-| Choice applied, loop open | Allowed for the draft and its audit revisions |
-| Loop stops again, or no answer | Wait for a new typed choice |
-| PASS or Overrule | The approval ends |
-
 - Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
-- The gate cannot tell a typed Redesign from an automatic Shrink or a rebound design, so its message names the URL and claims no approval.
-- The gate message carries this rule; nothing enforces it when an issue is edited.
-- Content must still be public evidence, and any other destination needs its own approval.
+- When the loop stops again or no answer arrives, keep any new draft unposted until a typed choice.
 
 Neither design agent has a force-pass card; they gate edits, not turn completion or commits.
 
@@ -395,7 +381,7 @@ flowchart LR
     C --> D[Capture design and log]
     D -->|Audit, advice, referee| E[Freeze tracked source and launch fresh worker]
     D -->|Shrink| H[Reserve local design draft]
-    H --> I[Approved publication and complete ordinary review]
+    H --> I[Publication and complete ordinary review]
     I --> D
     E --> F[Validate result under clone transaction]
     F --> G[Atomic result plus consumed task ID]
@@ -465,7 +451,7 @@ It excludes untracked files, links, submodules, repository metadata, general she
 A clean Git object reader ignores replacements and grafts; fixed Git commands disable lazy fetches, filters, hooks, and pagers.
 
 Anonymous public design content authorizes exact prefetch URLs and fixed index queries before private evidence is read.
-Private providers get no outbound plan without separate approval; workers cannot submit new queries or locators after seeing private material.
+Private providers get no outbound plan; workers cannot submit new queries or locators after seeing private material.
 Transport requires public DNS answers, pinned IPv4 HTTPS peers, certificate verification, no redirects, and bounded streams.
 
 An outer supervisor independently caps setup at 30 seconds; review uses `DESIGN_AUDITOR_TIMEOUT`, default 900, maximum 9,999 seconds.

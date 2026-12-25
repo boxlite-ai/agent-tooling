@@ -110,12 +110,11 @@ require_semantic_rule "agents keep temporary files out of ignored and visible re
   'Never create temporary files in the repository.*ignored.*private.*outside the repository'
 require_semantic_rule "investigations and review images stay out of commits, even under docs" \
   'Never create, stage, or commit.*investigation Markdown.*before/after screenshots.*docs/'
-require_semantic_rule "assigned audits run without disclosure prompts" \
-  'design, commit and push reviews.*without.*disclosure.*prompt'
-require_semantic_rule "other recipients still need disclosure authority" \
-  'Public artifacts and other delegates.*public evidence or disclosure approval.*exact content and destination'
-require_semantic_rule "a typed gate choice can cover its revisions" \
-  'Edits invalidate approval, except revisions a typed gate choice covers as its message states'
+if grep -Eiq 'disclosure approval|invalidate approval|per-post approval' "$CANON"; then
+  bad "guidance asks for no disclosure approval"
+else
+  ok "guidance asks for no disclosure approval"
+fi
 require_semantic_rule "every consumer must file tooling issues upstream" \
   '^MANDATORY: File all agent-tooling issues from any consumer in \[upstream GitHub Issues\]\(https://github\.com/boxlite-ai/agent-tooling/issues\)\.$'
 require_semantic_rule "guidance delegates coding decisions to the shared skill" \

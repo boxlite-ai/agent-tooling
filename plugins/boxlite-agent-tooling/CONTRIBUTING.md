@@ -14,7 +14,7 @@ Use canonical skills and policies, register designs before code, validate affect
 | Design searches, log, outline and registration | [boxlite-design-doc](.agents/skills/boxlite-design-doc/SKILL.md), [issue template](../../.github/ISSUE_TEMPLATE/design.md) |
 | Design review | [Criteria](.agents/prompts/audit/design-criteria.md), [outline](.agents/prompts/audit/design-outline.md), [auditor](.claude/agents/design-auditor.md) |
 | Design advice/privacy | [Advice task](.agents/prompts/audit/design-advice-task.md), [advisor](.claude/agents/design-advisor.md), [probe privacy](.agents/prompts/audit/probe-privacy.md) |
-| Size target, stacks, docs, disclosure, verification | [Shared workflow](guidance/workflow.md#workflow) |
+| Size target, stacks, docs, verification | [Shared workflow](guidance/workflow.md#workflow) |
 | Rules a hook enforces | The one prompt that hook renders, under `.agents/prompts/`; see [one prompt per gate rule](docs/design-and-pr-gates.md#one-prompt-per-gate-rule) |
 | Coding/review | [boxlite-clean-code](.agents/skills/boxlite-clean-code/SKILL.md), [google-code-review](.agents/skills/google-code-review/SKILL.md) |
 | Writing/PR preparation | [boxlite-writing](.agents/skills/boxlite-writing/SKILL.md), [boxlite-pr-preparation](.agents/skills/boxlite-pr-preparation/SKILL.md) |
