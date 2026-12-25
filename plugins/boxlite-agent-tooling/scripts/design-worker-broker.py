@@ -20,6 +20,9 @@ LIMIT = 65536
 # Bounds setup time: current text is hashed and stored once, near 24 MiB/s.
 CURRENT_SOURCE_LIMIT = 256 * 1024 * 1024
 SEARCH_RESULTS = 50
+# Claude Code saves a longer result to disk and shows the model a path it has no tool to read.
+# This is the host's maximum; a LIMIT-byte file grows at most sixfold as JSON, so it always fits.
+RESULT_CHARACTERS = 500_000
 TOOLS = {
     "source_list": {"prefix": "string"},
     "source_search": {"query": "string"},
@@ -373,6 +376,7 @@ def serve(path):
                 result = {"tools": [{"name": name, "description": "Read the assigned immutable " + name,
                     "inputSchema": {"type": "object", "properties": {key: {"type": kind} for key, kind in fields.items()},
                                     "required": list(fields), "additionalProperties": False},
+                    "_meta": {"anthropic/maxResultSizeChars": RESULT_CHARACTERS},
                     "annotations": {"readOnlyHint": True, "destructiveHint": False,
                                     "idempotentHint": True, "openWorldHint": False}} for name, fields in TOOLS.items()]}
             elif method == "tools/call":

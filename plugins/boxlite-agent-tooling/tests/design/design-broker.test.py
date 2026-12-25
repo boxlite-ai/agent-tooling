@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -141,6 +142,41 @@ class SearchContract(unittest.TestCase):
         with patch.object(broker, "SEARCH_RESULTS", 2), patch.object(broker, "LIMIT", 6144):
             results = broker.call(data, "source_search", {"query": "Needle"})
         self.assertEqual([result["path"] for result in results], ["0.txt"])
+
+
+class ResultDelivery(unittest.TestCase):
+    # Claude Code saves a longer result to disk and shows the model a path it cannot read,
+    # unless the tool declares its own limit (https://code.claude.com/docs/en/mcp.md).
+    HOST_DEFAULT_CHARACTERS, HOST_MAXIMUM_CHARACTERS = 50_000, 500_000
+
+    def test_every_permitted_file_fits_the_declared_result_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            repo, cache = root / "repo", root / "cache"
+            repo.mkdir(); cache.mkdir()
+            # JSON escapes a control character to six characters, the largest growth possible.
+            (repo / "worst.txt").write_bytes(b"\x01" * broker.LIMIT)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=fixture",
+                            "-c", "user.email=fixture@example.invalid", "commit", "-qm", "worst"], cwd=repo, check=True)
+            payload = root / "broker.json"
+            payload.write_text(json.dumps({"sources": broker.sources(repo, cache, shutil.which("git")), "research": [],
+                                           "cutoff": time.monotonic() + 30, "events": str(root / "events.jsonl")}))
+            requests = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                            "name": "source_read", "arguments": {"path": "worst.txt", "version": "current"}}}]
+            served = subprocess.run([sys.executable, str(PLUGIN / "scripts/design-worker-broker.py"), str(payload)],
+                                    input="".join(json.dumps(request) + "\n" for request in requests),
+                                    capture_output=True, text=True, check=True, timeout=30)
+        listed, read = (json.loads(line)["result"] for line in served.stdout.splitlines())
+        delivered = len(read["content"][0]["text"])
+        self.assertGreater(delivered, 6 * broker.LIMIT)
+        for tool in listed["tools"]:
+            with self.subTest(tool=tool["name"]):
+                limit = tool.get("_meta", {}).get("anthropic/maxResultSizeChars", self.HOST_DEFAULT_CHARACTERS)
+                self.assertLessEqual(delivered, limit)
+                self.assertLessEqual(limit, self.HOST_MAXIMUM_CHARACTERS)
 
 
 @unittest.skipIf(os.name == "nt", "POSIX executable transport fixture; native Windows transport remains a qualification target")

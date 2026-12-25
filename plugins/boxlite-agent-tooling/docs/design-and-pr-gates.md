@@ -454,6 +454,22 @@ Anonymous public design content authorizes exact prefetch URLs and fixed index q
 Private providers get no outbound plan; workers cannot submit new queries or locators after seeing private material.
 Transport requires public DNS answers, pinned IPv4 HTTPS peers, certificate verification, no redirects, and bounded streams.
 
+Size limits must agree along the whole path, or the reviewer sees only part of a file ([design #858](https://github.com/boxlite-ai/agent-tooling/issues/858)):
+
+| Limit | Value | When exceeded |
+| --- | --- | --- |
+| File the broker returns | 65,536 bytes | Omitted from the snapshot |
+| Result Claude Code keeps inline | 500,000 characters, declared per tool as `anthropic/maxResultSizeChars` | Claude Code saves it to disk and shows a path; the reviewer calls `Read` and the guard stops the run |
+| Worker output per stream | 16 MiB | The run is rejected |
+
+- Example: a 61 KB makefile returns 62,565 characters, above Claude Code's 50,000 default but within the declared limit.
+- A permitted file reaches at most 393,218 characters as JSON. Raising the file limit needs both other limits rechecked.
+- Claude Code prints each result twice, so output grows at about double the text read.
+
+A run stopped by the guard, an output limit or an invalid result saves `agent-tooling-design-worker-diagnostics.json` in the worktree's Git directory.
+It holds the newest output of each stream, up to 30,000 encoded bytes, and the model Claude Code reported; `model` is null for Codex.
+A run stopped at the hard deadline may save nothing, because its supervisor can end first.
+
 An outer supervisor independently caps setup at 30 seconds; review uses `DESIGN_AUDITOR_TIMEOUT`, default 900, maximum 9,999 seconds.
 Collection and cleanup each allow at most 30 seconds; the dedicated host hook allows 10,120 seconds.
 The broker rejects research at the cutoff, while valid collection reports retain the owned deadline marker.

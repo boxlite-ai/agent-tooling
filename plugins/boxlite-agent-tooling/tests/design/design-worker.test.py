@@ -656,6 +656,21 @@ sys.exit(result.returncode)
                 self.assertIn("worker isolation check failed", result.stderr)
                 self.assertNotEqual(self.gate().returncode, 0)
 
+    def test_a_stopped_run_records_its_output_and_model(self):
+        for mode in ("bash-call", "noisy-bash-call"):
+            with self.subTest(mode=mode):
+                (self.bin / "mode").write_text(mode)
+                self.assertIn("non-broker tool call: Bash", self.hook(host="claude").stderr)
+                diagnostics = self.record("worker-diagnostics")
+                self.assertIn('"name": "Bash"', diagnostics["stdout"])
+                self.assertEqual(diagnostics["model"], "fixture-resolved")
+
+    def test_output_of_several_whole_files_publishes(self):
+        (self.bin / "mode").write_text("whole-files")
+        result = self.hook(host="claude")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.record("audit")["verdict"], "PASS")
+
     def test_codex_publishes_both_roles_on_an_unlisted_release(self):
         self.unpin()
         (self.bin / "version").write_text("codex-cli 0.169.1")
