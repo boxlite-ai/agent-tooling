@@ -345,6 +345,8 @@ else
 fi
 expect_denial 'a converging FAIL 2 asks for a reflection' codex "scripts/design-doc.sh\" reflect"
 expect_denial 'the reflection names the design to update' codex "The next audit of $url waits for a reflection."
+covered="A typed Redesign or Reflect again made for $url covers posting revisions there until the audit passes, is overruled or stops again. It never covers another design."
+expect_denial 'the reflection limits the approval to the design it was made for' codex "$covered"
 probe_block 'a due reflection records a reflection-due block' reflection-due
 rm -f "$(git -C "$scratch/repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
 two='["critical: research: A","high: research: B"]'
@@ -389,6 +391,10 @@ said 'a late typed line still counts' "$(typed "design-decision: $decision_id Re
 expect_denial 'Redesign asks for a fresh draft' codex 'This content already failed its audit'
 probe_block 'a due redesign records a redesign-due block' redesign-due
 unset DESIGN_TEST_CLOCK
+publish "$(revision 6)"; record_on "$(revision 6)" '["high: research: A","high: research: B"]'
+publish "$(revision 7)"; record_on "$(revision 7)" '["high: research: C"]'
+expect_denial 'a typed Redesign still covers its audit revisions' codex "$covered"
+rm -f "$(git -C "$scratch/repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
 said 'the prompt hook routes typed decisions' "$(cat "$plugin/.agents/hooks/cancel-verdict-audit.sh")" 'design-decision-prompt.sh'
 publish "$design"; record_on "$design" '[]'
 advise '[]' || { printf 'FAIL recording fresh advice\n'; fail=$((fail+1)); }

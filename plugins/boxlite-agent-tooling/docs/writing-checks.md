@@ -65,6 +65,13 @@ bash /path/to/plugin/scripts/gh-write.sh release create --notes-file ./notes.md 
 
 `scripts/sync-guidance.sh` generates workflow references, never skill copies; its revision/hash depends only on workflow text.
 
+A merge conflict inside the generated `AGENTS.md` block needs the script, not a hand edit:
+
+1. Resolve `guidance/workflow.md` first.
+2. In `AGENTS.md`, delete the conflict markers and keep one `guidance:begin` line and one `guidance:end` line. Either side works.
+3. Run `bash plugins/boxlite-agent-tooling/scripts/sync-guidance.sh --force .` from the repository root to rewrite the block and its hash.
+4. Run `make test:guidance-check`. A stale hash fails this check and blocks commits as a hand edit.
+
 - Host discovery loads the skill; hooks/reminders do not read its body, so absence does not suppress the reference.
 - `scripts/check-writing-ownership.sh` checks current guidance and tracked/untracked Markdown for copied eight-word passages or complete five-to-seven-word rules.
 - Only verified root instruction blocks and fenced examples are exempt; diagnostics locate copies; paraphrases remain review work.

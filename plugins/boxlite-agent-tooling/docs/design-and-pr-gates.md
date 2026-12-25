@@ -250,6 +250,7 @@ One typed Redesign or Reflect again also approves posting the result, so the hum
 
 - Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
 - The gate cannot tell a typed Redesign from an automatic Shrink or a rebound design, so its message names the URL and claims no approval.
+- Failed audits carry over when a branch switches designs, but an approval does not. The reflection message says so.
 - The gate message carries this rule; nothing enforces it when an issue is edited.
 - Content must still be public evidence, and any other destination needs its own approval.
 
