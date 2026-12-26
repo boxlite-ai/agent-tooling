@@ -19,6 +19,14 @@ source "$plugin_root/.agents/lib/design-doc.sh" || exit 2
 case "${1:-}:$#" in
   register:2) design_doc_binding bind "$PWD" "$2" ;;
   check:1) design_doc_binding check "$PWD" ;;
+  recover-redesign:1)
+    # A delivery can belong to another checkout of this clone. Use Git's physical roots.
+    # shellcheck source=../.agents/lib/git-environment.sh
+    source "$plugin_root/.agents/lib/git-environment.sh" || exit 2
+    tooling_git_clear_repository_environment || exit 2
+    root="$(git rev-parse --show-toplevel)" || exit 2
+    root="$(cd "$root" && pwd -P)" || exit 2
+    design_doc_transaction "$root" recover-redesign "$root" </dev/null || exit 2 ;;
   run:1)
     if design_doc_binding edit "$PWD" >/dev/null 2>&1; then
       printf 'design-doc: current design authority is complete\n'
@@ -52,5 +60,5 @@ case "${1:-}:$#" in
   log:1) design_doc_log_store "$PWD" ;;
   show:1) design_doc_show "$PWD" ;;
   show:2) design_doc_show "$2" ;;
-  *) printf 'usage: design-doc.sh register <URL> | check | run | shrink FILE | log < research-log.md | reflect < reflection.json | show [repo-root]\n' >&2; exit 2 ;;
+  *) printf 'usage: design-doc.sh register <URL> | check | run | recover-redesign | shrink FILE | log < research-log.md | reflect < reflection.json | show [repo-root]\n' >&2; exit 2 ;;
 esac

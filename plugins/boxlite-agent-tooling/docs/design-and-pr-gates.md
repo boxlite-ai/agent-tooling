@@ -492,6 +492,7 @@ Public commands clear reserved publication inputs; a reflection preserves the re
 | --- | --- |
 | Audit | Exact `design-doc.sh run` Bash action; the hook assigns a fresh auditor. |
 | Advice | The same action assigns the advisor required by the current verdict. |
+| Missed Redesign | [Recover the original delivery](timed-confirmations.md#recovering-a-missed-redesign) before retrying the blocked edit. |
 | Repeated FAIL | Submit `design-doc.sh reflect` or answer first-line `design-decision: <request-id> <Redesign\|Reflect again\|Overrule> <reason>`. |
 | Codex question | Exact async payload/request-ID title; matching late answers count, silence blocks, changed design/history needs new request. |
 | Provider auth | GitHub `gh`; Notion `NOTION_TOKEN`; Linear `LINEAR_API_KEY`; environment only. |
