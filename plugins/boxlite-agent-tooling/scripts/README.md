@@ -130,6 +130,9 @@ Shell owners release locks on EXIT/INT/TERM; SIGKILL may prevent cleanup; no hot
 
 Host parity checks seven version fields. Include the OMP `package.json` in the release search to verify the eighth.
 
+For a new skill, check its path in Codex `skills/list`. A personal copy can have the same name.
+For example, confirm that `boxlite-user-interface/SKILL.md` comes from the installed plugin and that its directory contains `references/sdk-parity.md`.
+
 ### Try unreleased code live
 
 Run the checkout's hooks in a real session before releasing them.
