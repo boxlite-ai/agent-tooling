@@ -1,0 +1,4 @@
+interface:
+  display_name: "BoxLite User Interface"
+  short_description: "Research APIs and check parity across SDKs and runtimes"
+  default_prompt: "Use $boxlite-user-interface to research industry practice before API design, then define one behavior and shared tests across idiomatic SDKs, local BoxLite and Cloud."
