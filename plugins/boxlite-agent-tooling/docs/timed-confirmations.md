@@ -102,7 +102,13 @@ The launcher timer pauses while the terminal has focus, and screen-reader mode d
 | Design | `design-decision: <request-id> <choice> <reason>` | Keep edits blocked. A matching explicit decision can arrive later. |
 | Git retry | `commit-audit-decision: <request-id> <choice>` or `push-audit-decision:` with the same arguments | Reflect again. A fresh audit is required. |
 
-Answer in the checkout and session that opened the question.
+Answer in the session that opened the question. For PR review and Git retry, use the original checkout.
+
+You can answer a design question from any registered worktree of the same clone.
+Suppose your session runs in A and an edit in B triggers the question.
+
+1. Type the full decision on the first line in A. If an earlier reply went unrecorded, use the original request ID again.
+2. After the hook records it, retry the edit in B before posting a revised design.
 
 The PR review gate rechecks the target before consuming the request. It allows one retry within 600 seconds of acceptance.
 

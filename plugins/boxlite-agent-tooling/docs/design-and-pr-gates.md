@@ -234,7 +234,24 @@ A design finding repeats when its exact line returns; a history gate counts any 
 | Overrule | Record `OVERRIDDEN`; retained `overruled:` findings are not re-raised. |
 | No answer after five minutes | Keep edits blocked. |
 
-The prompt hook records the human's first-line `design-decision: <request-id> <choice> <reason>` after checking the current request.
+The prompt hook reads the human's first-line `design-decision: <request-id> <choice> <reason>`.
+
+```text
+Prompt hook in A ──► Git worktree list for this clone
+                         │
+                         ├── Error, no match or several ──► No write
+                         └── One matching request in B
+                                  │
+                     Prompt hook records the reply in B
+                                  │
+                     Edit gate in B checks the live design
+                                  └── Applies the decision once
+```
+
+Inside the design transaction, the hook runs `git worktree list --porcelain -z` (Git 2.36 or later).
+It checks each physical root and common Git directory before reading the request.
+
+Only one worktree may match the request ID and session. The hook rechecks its branch, HEAD and audit history before recording the reply.
 
 - Retry the blocked edit before posting: the choice is bound to the failed content, so posting first makes it stale.
 - When the loop stops again or no answer arrives, keep any new draft unposted until a typed choice.
@@ -308,7 +325,7 @@ patch → source in B and destination in C → check B → check C → allow
 - Unmanaged targets and paths outside repositories leave the other checks intact. A mixed patch requires approval in each managed worktree.
 - An incomplete installation, invalid local profile or conflicting hold blocks the edit. Repair the named installation before retrying.
 - Missing targets in the payload, uncertain ownership, link loops and Git metadata block the request.
-- On denial, complete registration or review in the named worktree. Only the matching session in that checkout can answer a pending decision.
+- On denial, complete registration or review in the named worktree. The same session can [answer a design question](timed-confirmations.md#timed-confirmations) from another worktree of this clone.
 - Retry the whole edit after recovery. A human overrule covers only the corresponding worktree and design.
 - Shell commands, other clients, and arbitrary MCP writers remain outside this hook; workflow design requirements still apply.
 - Shell execution retains host permissions and independent Git/PR checks; no research-command allowlist applies.
