@@ -11,6 +11,40 @@ done
 # The dispatcher is entered with the clone-wide transaction already held.
 design_doc_binding() { _design_doc_binding "$@"; }
 
+design_reply_candidate() { # 1 skips a stale or foreign entry, 2 aborts incomplete discovery.
+  local root="$1" common="$2" physical actual
+  [[ -e "$root/.git" && ! -L "$root/.git" ]] || return 1
+  physical="$(cd -P "$root" && printf '%s/' "$PWD")" || return 2
+  [[ "$physical" == "$root/" ]] || return 1
+  actual="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null)" || return 2
+  [[ "$actual" == "$common"$'\n'"$root" && ! -L "$root/.agents" && ! -L "$root/.agents/state" &&
+     -f "$root/.agents/state/design-decision-request.json" && ! -L "$root/.agents/state/design-decision-request.json" ]]
+}
+
+design_reply_checkout() { # submitting root, common Git directory, request ID, session
+  local origin="$1" common="$2" id="$3" session="$4"
+  # Finish the whole pipeline before any write. A later match or Git error invalidates the choice.
+  git -C "$origin" worktree list --porcelain -z | (
+    local field root request selected=''
+    while IFS= read -r -d '' field; do
+      [[ "$field" == 'worktree '* ]] || continue
+      root="${field#worktree }"
+      design_reply_candidate "$root" "$common" || {
+        [[ "$?" == 1 ]] && continue
+        return 1
+      }
+      request="$(timed_user_prompt_read "$root/.agents/state/design-decision-request.json")" || return 1
+      jq -e --arg id "$id" --arg root "$root" --arg session "$session" '
+        .id==$id and .spec.prefix=="design-decision:" and
+        .spec.binding.root==$root and .spec.binding.session==$session' <<<"$request" >/dev/null || continue
+      [[ -z "$selected" ]] || { printf 'more than one worktree has this design request' >&2; return 1; }
+      selected="$root"
+    done
+    [[ -n "$selected" ]] || { printf 'no matching research decision is pending' >&2; return 1; }
+    printf '%s/' "$selected"
+  )
+}
+
 worker_reconcile() { # directory, pending record -> complete interrupted cleanup only
   local pending="$2" snapshot record path
   [[ "$(jq -r .status <<<"$pending")" == pending ]] || return 1
@@ -190,18 +224,28 @@ case "${1:-}" in
     source "$plugin_root/.agents/lib/timed-user-prompt.sh" || exit 1
     input="$(head -c 1048577)"
     (( ${#input} <= 1048576 )) || exit 1
-    state="$2/.agents/state/design-decision-request.json"
+    id="$(jq -er '.id | strings | select(length>0)' <<<"$input")" || exit 1
+    session="$(jq -er '.payload.session_id | strings | select(length>0)' <<<"$input")" || exit 1
+    common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir)" || exit 1
+    checkout="$(design_reply_checkout "$2" "$common" "$id" "$session")" || exit 1
+    root="${checkout%/}"
+    design_reply_candidate "$root" "$common" || exit 1
+    state="$root/.agents/state/design-decision-request.json"
     request="$(timed_user_prompt_read "$state")" || exit 1
-    directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 1
-    current="$(_design_doc_audit_state "$directory/agent-tooling-design-audit.json" "$2" "$(_design_doc_context "$2")")" || exit 1
-    jq -e --argjson input "$input" --arg root "$2" --arg branch "$(git -C "$2" branch --show-current)" \
-      --arg head "$(git -C "$2" rev-parse HEAD)" --arg history "$(_design_doc_history_hash "$current")" '
+    directory="$(git -C "$root" rev-parse --absolute-git-dir)" || exit 1
+    branch="$(git -C "$root" branch --show-current)" || exit 1
+    head="$(git -C "$root" rev-parse HEAD)" || exit 1
+    # Audit history can qualify a branch as heads/name when a tag shares its name.
+    context="$(_design_doc_context "$root")" || exit 1
+    current="$(_design_doc_audit_state "$directory/agent-tooling-design-audit.json" "$root" "$context")" || exit 1
+    jq -e --argjson input "$input" --arg root "$root" --arg branch "$branch" \
+      --arg head "$head" --arg history "$(_design_doc_history_hash "$current")" '
       .id==$input.id and .spec.prefix=="design-decision:" and (.spec.binding | .root==$root
         and .branch==$branch and .head==$head and .history_hash==$history
         and .session==($input.payload.session_id // ""))' <<<"$request" >/dev/null || {
       printf 'the reply does not match the pending request, session, branch, or HEAD'; exit 1;
     }
-    timed_user_prompt prompt-reply "$state" "$(jq -r .id <<<"$input")" "$(jq -r .line <<<"$input")" >/dev/null || exit 1
+    timed_user_prompt prompt-reply "$state" "$id" "$(jq -r .line <<<"$input")" >/dev/null || exit 1
     printf 'recorded "%s"; retry the blocked edit before posting, which applies it\n' "$(jq -r .line <<<"$input")" ;;
   diagnostics)
     directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 2

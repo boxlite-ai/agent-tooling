@@ -46,6 +46,16 @@ if [[ "$session_field_state" != valid ]]; then
   exit 1
 fi
 
+tooling_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+prompt_text="$(printf '%s' "$payload" | jq -r '
+  if (.prompt | type) == "string" then .prompt else "" end
+')"
+# A launcher may export its own GIT_DIR. Isolate the first lookup as well as the receiver.
+if [[ "$prompt_text" =~ ^[[:space:]]*design-decision: ]]; then
+  # shellcheck source=../lib/git-environment.sh
+  source "$tooling_root/.agents/lib/git-environment.sh" || exit 2
+  tooling_git_clear_repository_environment || exit 2
+fi
 project_dir="${CLAUDE_PROJECT_DIR:-$PWD}"
 if ! repo_root="$(git -C "$project_dir" rev-parse --show-toplevel 2>/dev/null)"; then
   printf 'cancel-verdict-audit.sh: project directory is not a Git repository: %s\n' \
@@ -53,7 +63,6 @@ if ! repo_root="$(git -C "$project_dir" rev-parse --show-toplevel 2>/dev/null)";
   exit 1
 fi
 project_dir="$(cd "$repo_root" && pwd -P)"
-tooling_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # A human reply ends ordinary-question deadlines; the helper skips host frames itself.
 jq -c '{session_id,cwd,hook_event_name,prompt:(.prompt | if type == "string" and length > 8192
     then .[:4096] + "\n" + .[-4096:] else . end)}' <<<"$payload" |
@@ -95,9 +104,6 @@ fi
 # hash and spends it once, so a missing, forged, reused, or expired marker is a real
 # prompt. A valid queued wake remains internal after terminal or prompt state moves on: a
 # resumed turn continues the prompt it belongs to.
-prompt_text="$(printf '%s' "$payload" | jq -r '
-  if (.prompt | type) == "string" then .prompt else "" end
-')"
 # The Claude module binds the native origin to the exact text. Validate the
 # complete Bash frame before either accepting it or considering auditor credits.
 bash_notice=""

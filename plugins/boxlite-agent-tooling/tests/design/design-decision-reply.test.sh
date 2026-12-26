@@ -65,6 +65,10 @@ fresh() {
   bash "$plugin/tests/design/fixtures/install-tooling.sh" "$repo"
   git -C "$repo" -c core.hooksPath=/dev/null -c user.name=test -c user.email=test@example.invalid \
     commit -qm fixture --allow-empty
+  if [[ "${1:-}" == same-name-tag ]]; then git -C "$repo" tag feature; fi
+  issue_question
+}
+issue_question() {
   export CLAUDE_PROJECT_DIR="$repo"
   publish "$design"
   (cd "$repo" && bash "$cli" register "$url") >/dev/null
@@ -72,7 +76,7 @@ fresh() {
   gate
   [[ "$gate_status" == 2 ]] && grep -q 'INCOMPLETE' "$scratch/gate-err" || exit 1
   state="$repo/.agents/state/design-decision-request.json"
-  audit="$repo/.git/agent-tooling-design-audit.json"
+  audit="$(git -C "$repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
   id="$(jq -r .id "$state")"
   answer="design-decision: $id Reflect again Recheck the remaining finding after reflection"
 }
@@ -82,14 +86,15 @@ envelope() {
       '[{questionItemId:"[\"request_user_input_async\",\"call_fixture\",0]",question:$question,answer:$answer}]')"
 }
 prompt() {
-  jq -nc --arg prompt "$1" --arg session "${2:-$session}" --arg cwd "$repo" \
+  local cwd="${3:-$repo}"
+  jq -nc --arg prompt "$1" --arg session "${2:-$session}" --arg cwd "$cwd" \
     '{hook_event_name:"UserPromptSubmit",session_id:$session,cwd:$cwd,prompt:$prompt}' \
-    | (cd "$repo" && bash "$plugin/.agents/hooks/cancel-verdict-audit.sh") > "$scratch/reply"
+    | (cd "$cwd" && CLAUDE_PROJECT_DIR="$cwd" bash "$plugin/.agents/hooks/cancel-verdict-audit.sh") > "$scratch/reply"
 }
 unchanged() {
   local before
   before="$(cat "$state")"
-  prompt "$2" "${3:-$session}"
+  prompt "$2" "${3:-$session}" "${4:-$repo}"
   check "$1" test "$(cat "$state")" = "$before"
 }
 for timing in pending expired; do
@@ -108,6 +113,107 @@ for timing in pending expired; do
   check "$timing Reflect again grants one extra audit without PASS" json '.extra and .verdict=="FAIL"' "$audit"
   check "$timing decision is consumed once" json '.status=="consumed"' "$state"
 done
+
+# The caller has no question. Git qualifies the issuer's history as heads/feature.
+fresh same-name-tag
+linked="$scratch/linked checkout"
+git -C "$repo" worktree add -qb linked "$linked"
+BOXLITE_HOOK_HOST=claude prompt "$answer" "$session" "$linked"
+check 'a linked checkout can answer the main checkout despite a same-name tag' json --arg answer "$answer" \
+  '.status=="accepted" and .response==$answer' "$state"
+gate
+check 'the main checkout applies the reflection and still needs an audit' json \
+  '.extra and .verdict=="FAIL"' "$audit"
+
+# Repository-local Git variables can belong to the process that launched the host.
+git init -q --bare "$scratch/inherited.git"
+for host in claude codex; do
+  fresh
+  peer="$scratch/$host peer"
+  git -C "$repo" worktree add -qb peer "$peer"
+  BOXLITE_HOOK_HOST="$host" GIT_DIR="$scratch/inherited.git" \
+    check "$host can open the prompt hook with a bare GIT_DIR" prompt "$answer" "$session" "$peer"
+  check "$host uses the submitting checkout despite inherited Git settings" json --arg answer "$answer" \
+    '.status=="accepted" and .response==$answer' "$state"
+done
+
+# Two genuine questions in one session. A late Redesign must reach only its issuer.
+fresh
+primary="$repo"
+primary_state="$state"
+cp "$primary_state" "$scratch/primary-question"
+repo="$scratch/issuing checkout"
+git -C "$primary" worktree add -qb issuer "$repo"
+issue_question
+answer="design-decision: $id Redesign Review the revised proposal"
+printf '%s\n' "$(( $(jq -r .deadline "$state") + 1 ))" > "$DESIGN_REPLY_CLOCK"
+bash "$timed" status "$state" "$id" >/dev/null
+bash "$timed" fallback "$state" "$id" >/dev/null
+unchanged 'wrong session cannot answer from a peer' "$answer" other-session "$primary"
+git -C "$repo" checkout -qb different
+unchanged 'changed issuer branch rejects a routed reply' "$answer" "$session" "$primary"
+git -C "$repo" checkout -q issuer
+
+jq --arg id "$id" '.id=$id' "$scratch/primary-question" > "$primary_state"
+cp "$primary_state" "$scratch/collision"
+unchanged 'ambiguous request leaves the issuer untouched' "$answer" "$session" "$primary"
+check 'ambiguous request leaves the caller untouched' cmp -s "$scratch/collision" "$primary_state"
+export REAL_GIT PROBE_ROOT="$primary"
+REAL_GIT="$(command -v git)"
+cat > "$scratch/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [[ "$*" == "-C $PROBE_ROOT rev-parse --path-format=absolute --git-common-dir --show-toplevel" ]]; then
+  exit 1
+fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$scratch/bin/git"
+cp "$state" "$scratch/issuer-question"
+unchanged 'failed ownership probe cannot hide a duplicate in the caller' "$answer" "$session" "$primary"
+check 'failed ownership probe leaves the caller untouched' cmp -s "$scratch/collision" "$primary_state"
+rm "$scratch/bin/git"
+cp "$scratch/issuer-question" "$state"
+cp "$scratch/primary-question" "$primary_state"
+
+mv "$state" "$scratch/saved-request"
+ln -s "$scratch/saved-request" "$state"
+unchanged 'a request symlink cannot receive a decision' "$answer" "$session" "$primary"
+rm "$state"
+mv "$scratch/saved-request" "$state"
+
+other="$scratch/other clone"
+git init -qb other "$other"
+unchanged 'the same session in a separate clone cannot answer' "$answer" "$session" "$other"
+
+# An old registration can point at a path that is now another clone.
+mv "$repo" "$scratch/original"
+git clone -q --local --no-hardlinks -b issuer "$primary" "$repo"
+mkdir -p "$repo/.agents/state"
+cp "$scratch/original/.agents/state/design-decision-request.json" "$state"
+cp "$audit" "$repo/.git/agent-tooling-design-audit.json"
+unchanged 'a foreign replacement cannot receive the original reply' "$answer" "$session" "$primary"
+mv "$repo" "$scratch/replacement"
+mv "$scratch/original" "$repo"
+
+cat > "$scratch/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [[ " $* " == *' worktree list '* ]]; then exit 1; fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$scratch/bin/git"
+unchanged 'failed enumeration leaves the issuer untouched' "$answer" "$session" "$primary"
+check 'failed enumeration leaves the caller untouched' cmp -s "$scratch/primary-question" "$primary_state"
+rm "$scratch/bin/git"
+
+prompt "$answer" "$session" "$primary"
+check 'a late Redesign reaches the linked issuer' json --arg answer "$answer" \
+  '.status=="accepted" and .response==$answer and (.fallback_delivered|not)' "$state"
+check 'the unrelated main checkout question is unchanged' cmp -s "$scratch/primary-question" "$primary_state"
+gate
+check 'a linked Redesign still requires new content' grep -q 'This content already failed its audit' "$scratch/gate-err"
+check 'only the issuing gate consumes the decision' json '.status=="consumed"' "$state"
+unchanged 'a routed Redesign cannot be replayed' "$answer" "$session" "$primary"
+
 if [[ "${1:-}" == --reproducer ]]; then
   printf '%d passed, %d failed\n' "$pass" "$fail"; [[ "$fail" == 0 ]]; exit
 fi
