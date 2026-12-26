@@ -250,6 +250,7 @@ Git, curl, Bash, proof subprocesses, and sanitized rendering share the restored 
 | `boxlite-writing`, `boxlite-pr-preparation` | Writing policy; inspect/illustrate/write/verify PR preparation, with core tables inline. |
 | `boxlite-research` | Source checks, evidence comparison and recommendations for designs and decision questions. |
 | `boxlite-design-doc` | Design search requirements, bug history, research log, outline and pre-code gate. |
+| [boxlite-user-interface](.agents/skills/boxlite-user-interface/SKILL.md) | API research before design and shared behavior across SDKs, local BoxLite and Cloud. Distinguish language conventions, capability limits and unverified results. |
 | `boxlite-clean-code`, `google-code-review` | Coding/refactoring principles and repository-subordinate attributed review guidance. |
 | `boxlite-shell-engineering` | Shell I/O, portability, state, verification; topic-indexed complete licensed references. |
 | `boxlite-frontend-engineering` | Web UI design, React/TypeScript/Tailwind rules, licensed references and notes. Agents must check [UI copy](.agents/skills/boxlite-frontend-engineering/SKILL.md#ui-copy) manually during design and review. `ui-check.mjs` runs pinned axe, captures screenshots and checks focus. |

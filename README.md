@@ -139,6 +139,7 @@ Ask your agent to work normally. Hooks check supported actions as they happen an
 | --- | --- |
 | Compare approaches or recommend an option before asking | [boxlite-research](plugins/boxlite-agent-tooling/.agents/skills/boxlite-research/SKILL.md) |
 | Research and write a design before coding | [boxlite-design-doc](plugins/boxlite-agent-tooling/.agents/skills/boxlite-design-doc/SKILL.md) |
+| Research a BoxLite API before design or review behavior across SDKs, local BoxLite and Cloud | [boxlite-user-interface](plugins/boxlite-agent-tooling/.agents/skills/boxlite-user-interface/SKILL.md) |
 | Implement, refactor, or review maintainability | [boxlite-clean-code](plugins/boxlite-agent-tooling/.agents/skills/boxlite-clean-code/SKILL.md) |
 | Review code with Google's engineering practices | [google-code-review](plugins/boxlite-agent-tooling/.agents/skills/google-code-review/SKILL.md) |
 | Write or shorten a reply, document, or PR description as structured output | [boxlite-writing](plugins/boxlite-agent-tooling/.agents/skills/boxlite-writing/SKILL.md) |
@@ -156,6 +157,7 @@ Ask your agent to work normally. Hooks check supported actions as they happen an
 Skills load by name from the host. Try prompts:
 
 - "Use boxlite-writing to shorten this PR description."
+- "Use boxlite-user-interface to check whether get_or_create preserves the same Box ID and creation flag across SDKs, locally and in Cloud."
 - "Use boxlite-shell-engineering to review this installer for POSIX portability."
 - "Use boxlite-frontend-engineering to build this settings page and run its UI check."
 - "Use google-code-review to review this diff."
