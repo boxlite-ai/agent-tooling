@@ -25,6 +25,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. A launcher card first ends its ordinary-question deadline. |
 | Human prompt; Claude card `PostToolUse` | `.agents/hooks/ordinary-question.sh` | Called by the prompt and card hooks. A human reply or card answer ends an [ordinary-question deadline](docs/timed-confirmations.md#ordinary-questions); an unanswered card timeout applies it. |
 | Typed design decision | `.agents/hooks/design-decision-prompt.sh` | Record a reply bound to the current request and session. |
+| [Missed Redesign](docs/timed-confirmations.md#recovering-a-missed-redesign) | `.agents/lib/design-delivery.py` | Match original Codex submission and completion. The design transaction rechecks the live request and records one reply through the timed prompt owner. |
 | Typed ledger dismissal | `.agents/hooks/ledger-dismiss-prompt.sh` | Record a human's dismissal of one open ledger finding on the current branch. |
 | Opt-in `UserPromptSubmit` | `.agents/hooks/rule-recency.sh` | Reference workflow and writing skill; absent from plugin manifests. |
 | `SubagentStart`, `SubagentStop` | `.agents/hooks/auditor-control.sh` | Track workers, escalation, completion, overrides, and Git attempt closure. |
