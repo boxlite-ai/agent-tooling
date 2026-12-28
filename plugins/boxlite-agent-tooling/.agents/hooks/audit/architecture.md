@@ -156,7 +156,7 @@ Stop uses two selections from this reader.
 - Verdict preflight retains the whole user turn. On a retry, it compares the latest reply after feedback with the supplied text. Commentary counts as evidence but cannot confirm a final reply.
 
 For the verdict checksum, preflight joins text blocks within one message without a separator.
-For example, `["All ", "tests pass."]` matches the supplied reply `All tests pass.` and keeps its audit.
+For example, `["All ", "tests pass."]` matches the supplied reply `All tests pass.` and keeps its checksum.
 Separate assistant messages stay in order with a blank line between them.
 
 If the texts differ or the reply is missing, preflight refreshes up to ten times at 200 ms intervals.
@@ -169,6 +169,10 @@ The host can append records, but a shorter or rewritten transcript leaves the ev
 | Refresh cannot publish a snapshot or its failure marker | Skip the old snapshot and retry. If the final attempt fails, Stop blocks. |
 | Only Stop has the retry | The last valid capture includes an assistant record with `source: "stop_payload"`. Its text counts toward the checksum and byte budget. The file hash covers only native bytes, so the snapshot omits `native_range`. |
 | Neither source has the retry, or claims exceed the budget | Evidence stays incomplete. An earlier judgment cannot release the retry. |
+
+If the [auditor](../../skills/boxlite-verdict-audit/references/transcripts.md#incomplete-bookkeeping) reports only `native_reply_pending`, a matching native append triggers one more audit of the same request.
+Stop verifies the captured bytes and turn boundary, including on a later Stop.
+The runner retains the FAIL until it validates a replacement.
 
 ### Bookkeeping snapshot selection
 
@@ -229,7 +233,7 @@ Every record is session-scoped: a Stop payload without a non-empty string `sessi
 | dossier | PASS-allow | Consume fresh matching PASS; human-only advisories. |
 | dossier | discard-revoked | Consumption loses to revocation/replacement. |
 | dossier | IN_PROGRESS-allow | Parent pauses/asks user; note deferred proof. |
-| dossier | FAIL-block | Findings block; unchanged text reuses FAIL. |
+| dossier | FAIL-block | Unchanged text retains the FAIL unless the sole missing native reply arrives. |
 | audit | inflight-allow | Session runner active under a lease with deadline and start token; next turn end checks result. |
 | race | stale-allow | Message already judged. |
 | harness | noise-allow | Only harness/API-error text. |

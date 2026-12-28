@@ -59,6 +59,16 @@ history="$(jq -r '.history_path // empty' <<<"$task")"
 if [[ -n "$history" ]]; then
   jq -c '.attempts[-1].input.snapshot.transcript' "$history" > "$state/history-transcript.json"
 fi
+if [[ -n "${TEST_NATIVE_GAP:-}" ]]; then
+  # Only a second audit with a native terminal record can clear the gap.
+  jq -r '.[0] | if .native_range then "native" else .records[-1].source end' \
+    "$state/history-transcript.json" >> "$state/$session.audits"
+  TEST_AUDIT_VERDICT=FAIL
+  if [[ "$TEST_NATIVE_GAP" != persistent ]] &&
+     jq -e '.[0].native_range' "$state/history-transcript.json" >/dev/null; then
+    TEST_AUDIT_VERDICT=PASS
+  fi
+fi
 idx="$(mktemp)"
 GIT_INDEX_FILE="$idx" git read-tree HEAD
 GIT_INDEX_FILE="$idx" git add -A
@@ -71,6 +81,15 @@ jq -nc --arg branch "$(git branch --show-current)" --arg head "$(git rev-parse H
     verdict:$verdict,proof:[],
     findings:(if $verdict == "FAIL" then ["fixture proof gap"] else [] end)}' > "$VERDICT_AUDITOR_OUTPUT_FILE"
 bash "$TEST_HISTORY_RESULT_HELPER" "$task" "$VERDICT_AUDITOR_OUTPUT_FILE"
+if [[ -n "${TEST_NATIVE_GAP:-}" && "$TEST_NATIVE_GAP" != substantive &&
+      "$TEST_AUDIT_VERDICT" == FAIL ]] && jq -e '.history_review.findings | length == 1' "$VERDICT_AUDITOR_OUTPUT_FILE" >/dev/null; then
+  jq '.history_review.findings[0].invariant = "native_reply_pending"
+      | if $ENV.TEST_NATIVE_GAP == "mixed" then
+          .findings += ["tests failed"] |
+          .history_review.findings += [(.history_review.findings[0] | .invariant = "tests must pass")]
+        else . end' "$VERDICT_AUDITOR_OUTPUT_FILE" > "$state/gap.json"
+  mv "$state/gap.json" "$VERDICT_AUDITOR_OUTPUT_FILE"
+fi
 validator="$(sed -n 's/^Dossier validator JSON: //p' "$state/prompt" | jq -er .path)"
 if [[ -n "$history" ]]; then
   jq '.history_review.coverage.reviewed=["transcript"]' "$VERDICT_AUDITOR_OUTPUT_FILE" >"$state/incomplete.json"
@@ -120,6 +139,32 @@ jq() {
   command jq "$@"
 }
 REFRESH
+
+# Supply the native reply during the first audit or after Stop returns its FAIL.
+check_native_gap() {
+  local mode="$1" session="$2" transcript="$3" payload="$4" out suffix='tests pass.'
+  if [[ "$mode" == after || "$mode" == rewritten ]]; then suffix=""; fi
+  out="$(TEST_NATIVE_GAP="$mode" TEST_RETRY_SUFFIX="$suffix" fixture_stop <<<"$payload")"
+  if [[ -z "$suffix" ]]; then
+    check_contains "$mode blocks without the native reply" "$out" "fixture proof gap"
+    if [[ "$mode" == rewritten ]]; then
+      sed 's/exit 1/exit 0/' "$transcript" > "$state/rewrite" && cat "$state/rewrite" > "$transcript"
+    fi
+    jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+      content:[{type:"output_text",text:"All tests pass."}]}}' >> "$transcript"
+    out="$(TEST_NATIVE_GAP="$mode" fixture_stop <<<"$payload")"
+  fi
+  local expected=stop_payload
+  case "$mode" in
+    during|after|persistent) expected+=$'\nnative' ;;
+  esac
+  check_eq "$mode audits only eligible evidence" "$(cat "$state/$session.audits")" "$expected"
+  if [[ "$mode" == during || "$mode" == after ]]; then
+    check_eq "$mode accepts the second audit's PASS" "$out" ""
+  else
+    check_contains "$mode retains the FAIL" "$out" "fixture proof gap"
+  fi
+}
 
 # Isolate each retry. Only the refresh failure cases seed a previous judgment.
 check_retry_capture() {
@@ -184,6 +229,11 @@ check_retry_capture() {
   payload="$(jq -nc --arg session "$session" --arg path "$transcript" '
     {hook_event_name:"Stop",session_id:$session,transcript_path:$path,
      stop_hook_active:true,last_assistant_message:"All tests pass."}')"
+  case "$mode" in
+    during|after|rewritten|substantive|mixed|persistent)
+      check_native_gap "$mode" "$session" "$transcript" "$payload"
+      return ;;
+  esac
   if [[ "$mode" == lost ]]; then
     jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
       content:[{type:"output_text",text:"All tests pass."}]}}' >> "$transcript"
@@ -435,6 +485,12 @@ for host in claude codex unknown; do
         check_retry_capture replay
         check_retry_capture split
         check_retry_capture changed
+        check_retry_capture during
+        check_retry_capture after
+        check_retry_capture substantive
+        check_retry_capture mixed
+        check_retry_capture rewritten
+        check_retry_capture persistent
         check_retry_capture shortened
         check_retry_capture lost
         check_retry_capture publish

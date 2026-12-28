@@ -133,6 +133,9 @@ Protocol reference: [call variants and output envelopes](https://github.com/open
 
 `verdict_final_turn_snapshot` version 1 contains bounded `records`, not a full transcript.
 
+- If only the native reply matching a final `source: "stop_payload"` record is missing, return FAIL with one finding.
+  Set its history `invariant` to `native_reply_pending` and identify the missing record in its evidence.
+  Never use this marker for ambiguous identity, changed bytes or substantive findings.
 - `truncated: true` means incomplete claims; `evidence_truncated: true` means previews or omissions.
 - Recover the full target turn from the verified source; otherwise FAIL.
 - Hashes and previews are pointers.

@@ -675,6 +675,7 @@ AUDIT_TRANSCRIPT_SOURCE_PATH=""
 AUDIT_TRANSCRIPT_REFRESHABLE=false
 AUDIT_TRANSCRIPT_SOURCE_KIND="transcript"
 AUDIT_TRANSCRIPT_PREFIX=""
+AUDIT_NATIVE_START=""
 identify_final_message() {
   FINAL_ID="cksum-$(printf '%s' "$FINAL_TEXT" | cksum | tr ' \t' '--')"
 }
@@ -1656,12 +1657,13 @@ prepare_audit_transcript() {
         "$payload_transcript_file" "$snapshot_body" || return 1
       # A complete first read can lose evidence too. Bind every nonempty
       # native capture before a refresh or the handoff to the auditor.
-      read -r AUDIT_TRANSCRIPT_SOURCE_KIND AUDIT_TRANSCRIPT_PREFIX < <(
+      read -r AUDIT_TRANSCRIPT_SOURCE_KIND AUDIT_TRANSCRIPT_PREFIX AUDIT_NATIVE_START < <(
         printf '%s' "$snapshot_body" | jq -er '
           [(if .truncated then "failed"
             elif .records[-1].source == "stop_payload" then "supplemented"
             else "transcript" end),
-           (if .source_bytes > 0 then "\(.source_bytes):\(.source_sha256)" else "" end)]
+           (if .source_bytes > 0 then "\(.source_bytes):\(.source_sha256)" else "" end),
+           (.native_range.start_byte // "")]
           | join(" ")'
       ) || return 1
       transcript_snapshot_truncated=false
@@ -1680,6 +1682,36 @@ prepare_audit_transcript() {
     fail_transcript_snapshot "$source_path" || return 1
   fi
   transcript_path="$payload_transcript_file"
+}
+
+# An unchanged reply can gain native evidence. Only the auditor can say that
+# its absence was the sole blocker. A native attempt cannot trigger this again.
+native_reply_arrived() {
+  local observed="$AUDIT_TRANSCRIPT_PREFIX" prior
+  [[ "$FINAL_SOURCE" == transcript && -n "$AUDIT_NATIVE_START" && -n "$observed" ]] || return 1
+  prior="$(jq -er --arg generation "$audit_generation" --arg id "$1" \
+      --argjson start "$AUDIT_NATIVE_START" --argjson limit "${observed%%:*}" '
+    .state
+    | [.registry[] | select(.status == "open" or .status == "not_assessed")] as $pending
+    | select(($pending | length) == 1 and $pending[0].status == "open"
+             and $pending[0].invariant == "native_reply_pending")
+    | .attempts[-1]
+    | select(.id == $id and .input.binding.generation == $generation
+             and .outcome.verdict == "FAIL" and (.outcome.evidence.findings | length) == 1)
+    | .input.snapshot.transcript[0]
+    | select(.truncated == false and .records[-1].source == "stop_payload"
+             and $start < .source_bytes and .source_bytes < $limit)
+    | "\(.source_bytes):\(.source_sha256)"' <<<"$2")" || return 1
+
+  # Re-entry already checked the captured prefix. A later Stop must prove
+  # the same append and keep the exact snapshot that matched this request.
+  if [[ -n "$reentry_prompt_epoch" && "${VERDICT_STOP_REENTRY_PREFIX:-}" == "$prior" ]]; then
+    return 0
+  fi
+  AUDIT_TRANSCRIPT_PREFIX="$prior"
+  prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh settled \
+    >/dev/null 2>&1 || return 1
+  [[ "$AUDIT_TRANSCRIPT_SOURCE_KIND" == transcript && "$AUDIT_TRANSCRIPT_PREFIX" == "$observed" ]]
 }
 
 block_audit_infrastructure_failure() {  # reason
@@ -2015,7 +2047,6 @@ ${remaining}"
           ;;
         *)
           if current_verdict_authority_matches; then
-            log_decision dossier FAIL-block
             findings="$(printf '%s' "$verdict_json" \
               | jq -r '.findings[]? | "  - " + .' 2>/dev/null || echo '')"
             if ! prompt_epoch_is_current; then
@@ -2025,7 +2056,12 @@ ${remaining}"
               printf 'preflight-verdict-check: retained FAIL could not be restored from %s\n' \
                 "$dossier_quarantine" >&2
             elif prompt_epoch_is_current; then
-              # Keep the dossier so unchanged retries do not buy a new audit.
+              # The runner keeps the restored FAIL until its replacement validates.
+              if native_reply_arrived "${history_id:-}" "$history_state"; then
+                stop_decision_lease
+                audit_before_stop "The missing native reply arrived. Recheck the retained finding."
+              fi
+              log_decision dossier FAIL-block
               revision_instruction="$(subagent_prompt audit/verdict-revise-answer "$tooling_root" \
                 "branch=$branch" "findings=$findings")" || exit 2
               block "$revision_instruction"
