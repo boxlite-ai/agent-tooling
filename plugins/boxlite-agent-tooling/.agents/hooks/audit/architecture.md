@@ -139,6 +139,14 @@ Prompt tests establish delivery, not model compliance or recall.
 
 `.agents/lib/verdict-audit-state.sh` decodes from transcript end to last real user message, at most 64 MiB, with a 15-second alarm.
 
+The reader checks [host attribution](../../skills/boxlite-verdict-audit/references/transcripts.md#fix-the-stop-audit-boundary) on native user messages. A retry keeps the original request, tool results and every assistant revision in the same byte range.
+
+| User-role text encountered while scanning backward | Action |
+| --- | --- |
+| All blocks attributed to a command hook | Continue to the preceding record |
+| User pastes the same hook prompt | Start the range at the pasted message |
+| Missing, mixed or malformed attribution | Keep the user boundary |
+
 Earlier history contributes only `source_sha256`; runner keeps/cleans a private bounded snapshot, with `-` meaning explicitly incomplete; bookkeeping never substitutes execution proof.
 
 ### Bookkeeping snapshot selection

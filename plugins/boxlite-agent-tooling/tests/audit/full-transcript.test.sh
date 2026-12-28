@@ -145,6 +145,15 @@ for host in claude codex unknown; do
       call("late-test", "make test-late");
       result("late-test", ("x" x 700000) . "\n80 tests passed; exit code 0\n" . ("y" x 700000));
       message("assistant", "The tests pass.");
+      if ($host eq "codex") {
+        for my $retry (1..2) {
+          emit({type=>"response_item",payload=>{type=>"message",role=>"user",
+            content=>[{type=>"input_text",text=>qq{<hook_prompt hook_run_id="stop:$retry">Verify again</hook_prompt>}}],
+            internal_chat_message_metadata_passthrough=>{
+              content_item_metadata=>[{provenance=>{type=>"harness",hook=>JSON::PP::true}}]}}});
+          message("assistant", "The tests pass. Revision $retry.");
+        }
+      }
     ' "$host" "$session" "$repo" > "$TEST_TRANSCRIPT_STORE/parent.jsonl"
     # A newer transcript in the same repository must not win discovery by recency.
     jq -nc --arg root "$repo" \
@@ -229,6 +238,12 @@ for host in claude codex unknown; do
           and (.message_id | test("^cksum-")) and .native_range == $range
         ' "$index" >/dev/null 2>&1; then indexed=yes; fi
       check_eq "$host index keeps the accepted range across a transcript append" "$indexed" yes
+      if [[ "$host" == codex ]]; then
+        expected_id="$(printf 'The tests pass.\n\nThe tests pass. Revision 1.\n\nThe tests pass. Revision 2.' \
+          | cksum | tr ' \t' '--')"
+        check_eq "Stop binds the original reply and both revisions" \
+          "$(jq -r .message_id "$index")" "cksum-$expected_id"
+      fi
       locator="$(bash "$plugin_root/scripts/read-verdict-index.sh" "$repo" "$session" "$source_path")"
       check_eq "$host reader accepts the consumed PASS index after append" \
         "$locator" "$(jq -r .end_byte <<<"$expected_range")"
@@ -259,6 +274,13 @@ for host in claude codex unknown; do
         "$(cat "$index" 2>/dev/null)" "$payload_index"
 
       if [[ "$host" == codex ]]; then
+        retained=no
+        if jq -e '.evidence_summary.seen == 402 and
+            [.records[] | select(.kind == "assistant") | .texts[]] ==
+            ["The tests pass.", "The tests pass. Revision 1.", "The tests pass. Revision 2."]' \
+            <<<"$native_snapshot" >/dev/null; then retained=yes; fi
+        check_eq "Stop retries retain the original claims and tool evidence" "$retained" yes
+
         if jq -c 'del(.native_range)' <<<"$native_snapshot" | normalize_snapshot >/dev/null; then
           rangeless=accepted
         else

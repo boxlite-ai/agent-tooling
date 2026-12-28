@@ -374,11 +374,43 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
       }
       return undef;
     }
+    # Users can quote a complete hook prompt. Only the host can attribute
+    # every block of a native user-role message to a command hook.
+    sub is_hook_feedback {
+      my ($record, $message, $line) = @_;
+      return 0 unless ($record->{type} // "") eq "response_item"
+        && ref($record->{payload}) eq "HASH"
+        && refaddr($record->{payload}) == refaddr($message)
+        && ($message->{type} // "") eq "message"
+        && ($message->{role} // "") eq "user";
+      my $metadata = $message->{internal_chat_message_metadata_passthrough};
+      return 0 unless ref($metadata) eq "HASH";
+      my $items = $metadata->{content_item_metadata};
+      return 0 unless ref($items) eq "ARRAY" && @$items;
+      for my $item (@$items) {
+        return 0 unless ref($item) eq "HASH";
+        my $source = $item->{provenance};
+        return 0 unless ref($source) eq "HASH" && ($source->{type} // "") eq "harness"
+          && JSON::PP::is_bool($source->{hook}) && $source->{hook};
+      }
+      # JSON::PP normally converts large integers to strings. Preserve their
+      # type only for hook candidates so tool and claim encoding stays intact.
+      my $content = eval {
+        JSON::PP->new->utf8->allow_bignum->decode($line)->{payload}->{content};
+      };
+      return 0 unless ref($content) eq "ARRAY" && @$items == @$content;
+      for my $block (@$content) {
+        return 0 unless ref($block) eq "HASH" && ($block->{type} // "") eq "input_text"
+          && !ref($block->{text}) && $encoder->encode($block->{text}) =~ /\A".+"\z/s;
+      }
+      return 1;
+    }
     sub is_real_user {
-      my ($record) = @_;
+      my ($record, $line) = @_;
       for my $object (recognized_role_objects($record)) {
         next unless (($object->{type} // "") eq "user"
           || ($object->{role} // "") eq "user");
+        next if is_hook_feedback($record, $object, $line);
         return 1 if direct_text_content(role_object_content($record, $object));
       }
       return 0;
@@ -558,7 +590,7 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
       exit 1 if ref($record) eq "HASH"
         && ($record->{type} // "") eq "verdict_final_turn_snapshot";
       push @turn_lines, $line;
-      if (is_real_user($record)) {
+      if (is_real_user($record, $line)) {
         $found_user = 1;
         last;
       }

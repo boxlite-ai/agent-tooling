@@ -683,37 +683,13 @@ extract_final_message() {
     if [[ -n "${VERDICT_EXTRACTOR_CMD:-}" ]]; then
       FINAL_TEXT="$PREEXTRACTED_FINAL_TEXT"
     else
+      # prepare_audit_transcript already selected the turn. Bind the checksum
+      # to exactly the claims in that snapshot, including earlier attempts.
       FINAL_TEXT="$(jq -rs '
-      def is_assistant: [.. | objects | select((.role? == "assistant") or (.type? == "assistant"))] | length > 0;
-      def is_real_user:
-        # A REAL user record carries a text-typed block at the TOP LEVEL of the
-        # role-object own content (or plain string content). Tool results ride
-        # user-role records with text nested INSIDE a tool_result block —
-        # recursing into them (an earlier version did) turned every Read/Agent/
-        # MCP result into a fake turn boundary and mid-turn findings escaped.
-        ((.type? == "user") and
-          ((.message.content? | type) == "string"
-           or ([.message.content[]? | select((.type? // "") == "text")] | length) > 0))
-        or ([.. | objects | select((.role? // "") == "user")
-             | [.content[]? | select((.type? // "" | tostring) | test("text"))] | length]
-            | any(. > 0));
-      if length == 1
-         and .[0].type? == "verdict_final_turn_snapshot"
-         and (.[0].records? | type) == "array"
-      then [.[0].records[]
-            | select(.kind? == "assistant")
-            | .texts[]? | strings]
-           | join("\n\n")
-      else . as $r
-      | ([$r[] | is_real_user] | rindex(true)) as $lastu
-      | $r[(if $lastu == null then 0 else $lastu + 1 end):]
-      | [.[] | select(is_assistant) | (
-          ([.. | objects | select((.type? // "" | tostring) | test("text")) | .text? // empty | strings] | join("\n")) as $typed
-          | (if ($typed | length) > 0 then $typed
-             else ([.. | objects | .text? // empty | strings] | join("\n")) end)
-        ) | select(length > 0)]
-      | join("\n\n")
-      end' "$transcript_path" 2>/dev/null || true)"
+        select(length == 1 and .[0].type? == "verdict_final_turn_snapshot"
+               and (.[0].records? | type) == "array")
+        | [.[0].records[] | select(.kind? == "assistant") | .texts[]? | strings]
+        | join("\n\n")' "$transcript_path" 2>/dev/null || true)"
     fi
   fi
   [[ -n "$FINAL_TEXT" ]] || return 0
