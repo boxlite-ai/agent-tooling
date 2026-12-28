@@ -1,10 +1,9 @@
 // Contract tests for the OMP host bridge: tool-name mapping, route tables,
-// payload synthesis, and stop-outcome mapping. Pure functions only; the shell
-// suites exercise the real gates themselves.
+// payload synthesis, session reminders and stop-outcome mapping.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
+import ompBridge, {
   CLAUDE_TOOL_NAMES,
   canonicalToolName,
   mapStopOutcome,
@@ -16,6 +15,52 @@ import {
 } from '../../hooks/omp-bridge.mjs';
 
 const BASE = { hook_event_name: 'PreToolUse', session_id: 's1', transcript_path: '/t.jsonl', cwd: '/r' };
+
+test('research reminder reaches fresh main sessions without starting a turn', async () => {
+  const hooks = new Map();
+  const messages = [];
+  let branch = [{ type: 'model_change' }];
+  let session = 'first';
+  const ctx = { agent: { kind: 'main' }, sessionManager: { getBranch: () => branch, getSessionId: () => session } };
+  ompBridge({
+    on: (name, handler) => hooks.set(name, handler),
+    sendMessage(message, options) {
+      messages.push({ message, options });
+      branch.push({ type: 'custom_message', ...message });
+    },
+  });
+  async function start() {
+    await hooks.get('session_start')?.({ type: 'session_start' }, ctx);
+  }
+  await start();
+  assert.equal(messages.length, 1);
+  const { message, options } = messages[0];
+  assert.match(message.content, /best practices/);
+  assert.match(message.content, /boxlite-research/);
+  assert.equal(message.display, false);
+  assert.deepEqual(options, { deliverAs: 'nextTurn' });
+  await start();
+  assert.equal(messages.length, 1, 'extension reload');
+  branch = [{ type: 'message' }];
+  await start();
+  assert.equal(messages.length, 1, 'prior conversation');
+  branch = [];
+  for (const reason of ['resume', 'fork']) {
+    await hooks.get('session_switch')({ type: 'session_switch', reason }, ctx);
+  }
+  assert.equal(messages.length, 1, 'resume and fork');
+  const pending = start();
+  session = 'second';
+  await pending;
+  assert.equal(messages.length, 1, 'a late result cannot enter another session');
+  await hooks.get('session_switch')({ type: 'session_switch', reason: 'new' }, ctx);
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].message.content, message.content);
+  branch = [];
+  ctx.agent.kind = 'subagent';
+  await start();
+  assert.equal(messages.length, 2, 'subagents stay quiet');
+});
 
 test('canonical tool names cover the generic-manifest matchers', () => {
   assert.equal(canonicalToolName('bash'), 'Bash');

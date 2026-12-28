@@ -235,7 +235,33 @@ function safeJsonObject(text) {
 
 // ── Extension factory ─────────────────────────────────────────────────────────
 
+const RESEARCH_MESSAGE = "boxlite-session-research";
+
+function hasConversation(ctx) {
+	return ctx.sessionManager.getBranch().some(entry =>
+		entry.type === "message" || entry.type === "compaction" ||
+		(entry.type === "custom_message" && entry.customType === RESEARCH_MESSAGE)
+	);
+}
+
 export default function ompBridge(pi) {
+	// OMP can replay session_start on extension reload. Check the active branch
+	// again after the reader returns in case the user switched sessions.
+	async function remind(event, ctx) {
+		if (event.type === "session_switch" && event.reason !== "new") return;
+		if ((ctx.agent?.kind ?? "main") !== "main" || hasConversation(ctx)) return;
+		const payload = { ...basePayload(ctx, "SessionStart"), source: "startup" };
+		const result = await runScript(hookScript("session-research.sh"), payload, 3000, {}, ctx.signal);
+		if (result.timedOut || result.code !== 0 || ctx.signal?.aborted) return;
+		const content = safeJsonObject(result.stdout)?.additionalContext;
+		if (typeof content !== "string" || !content.trim()) return;
+		if (payload.session_id !== (ctx.sessionManager.getSessionId?.() ?? "") || hasConversation(ctx)) return;
+		pi.sendMessage({ customType: RESEARCH_MESSAGE, content, display: false, attribution: "agent" },
+			{ deliverAs: "nextTurn" });
+	}
+	pi.on("session_start", remind);
+	pi.on("session_switch", remind);
+
 	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.reason === "revive") return undefined;
 		const payload = { ...basePayload(ctx, "UserPromptSubmit"), prompt: event.prompt ?? "" };

@@ -17,6 +17,23 @@ Claude commands resolve the plugin directory through `${CLAUDE_PLUGIN_ROOT:-${PL
 Implementations live in [`.agents/hooks/`](../.agents/hooks/README.md);
 [Git hooks](../.githooks/README.md) are installed separately.
 
+## Session research reminder
+
+The enabled plugin adds a [short research reminder](../.agents/prompts/reminders/session-research.md) to fresh sessions, including outside managed repositories.
+For example, an agent recommending a library migration should check current upstream guidance against the installed version. A spelling correction calls for no extra search.
+
+| Host | Trigger | Delivery |
+| --- | --- | --- |
+| Claude Code and Codex | `SessionStart` | `hookSpecificOutput.additionalContext` |
+| Copilot CLI | `SessionStart` | Top-level `additionalContext` |
+| OMP | `session_start` or a new `session_switch` | Hidden `nextTurn` message in the main session |
+
+The [reader](../.agents/hooks/session-research.sh) accepts `startup`, `new` and `clear`. Resume, fork and compaction events add nothing.
+OMP skips branches with conversation history or an existing reminder.
+
+The hook reads local files with a three-second timeout and never starts a model turn.
+Missing text, disabled hooks or pending trust can leave the reminder absent. Existing design and question checks still apply.
+
 ## OMP host
 
 [omp-bridge.mjs](omp-bridge.mjs) is an OMP extension module, loaded through the
