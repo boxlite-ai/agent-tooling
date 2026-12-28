@@ -42,6 +42,12 @@ Sources: [OpenAI state locations](https://developers.openai.com/codex/config-adv
 
 - Fix the range from the last real user request through the selected terminal assistant
   item. Use verified native parent/turn linkage. Request time narrows discovery only.
+- For a Codex `response_item` with a user-role `message` payload, check
+  `payload.internal_chat_message_metadata_passthrough.content_item_metadata`.
+  Skip only messages consisting entirely of nonempty `input_text` blocks with one metadata entry per block.
+  Each entry requires `provenance.type == "harness"` and boolean `provenance.hook == true`.
+- Preserve the user boundary for mixed or uncertain attribution.
+  A user can paste the exact hook text.
 - Corroborate with the matching generation's current history when available. Match
   retained assistant text in order. A Stop payload snapshot anchors only the
   terminal reply. A native request record may carry the Stop checksum of either form.
@@ -71,6 +77,8 @@ Sources: [OpenAI state locations](https://developers.openai.com/codex/config-adv
   and hash only the bytes up to exclusive `end_byte`. Match `sha256` before use.
   Parse only the selected turn. A mismatch requires independent discovery.
   Never hash the source to match `source_sha256`.
+- If the range starts at confirmed hook feedback, search backward to the real request.
+  Keep the selected end fixed, then bind and recheck the extended range.
 - Without a current range, run the [index reader](../../../../scripts/read-verdict-index.sh)
   with the repository root, raw parent session ID, and independently resolved transcript path.
   Exit zero supplies a tentative byte offset. On any other result, use independent discovery.
