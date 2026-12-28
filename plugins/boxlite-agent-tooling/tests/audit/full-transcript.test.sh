@@ -45,6 +45,13 @@ fi
 if [[ "${TEST_APPEND_DURING_AUDIT:-}" == yes ]]; then
   printf '%s\n' '{"type":"metadata","event":"fixture append after capture"}' >> "$transcript"
 fi
+if [[ -n "${TEST_RETRY_SUFFIX:-}" && ! -e "$state/$session.generation" ]]; then
+  # The first audit sees a supplied reply before its native blocks arrive.
+  printf '%s\n' "$VERDICT_AUDITOR_GENERATION" > "$state/$session.generation"
+  jq -nc --arg suffix "$TEST_RETRY_SUFFIX" '
+    {type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+      content:[{type:"output_text",text:"All "},{type:"output_text",text:$suffix}]}}' >> "$transcript"
+fi
 # The stub resolves fixture storage, not a production discovery implementation.
 # It establishes handoff behavior; independent skill evaluations check judgment.
 find "$TMPDIR" -name transcript.jsonl -print > "$state/parent-copies"
@@ -82,7 +89,39 @@ export VERDICT_AUDITOR_CMD='bash "$TRANSCRIPT_TEST_AUDITOR"'
 export VERDICT_CLASSIFIER_CMD=false
 unset VERDICT_EXTRACTOR_CMD
 
-# Run each retry in a fresh session so no earlier judgment can trigger a refresh.
+# Leave the judged snapshot readable while making its replacement fail.
+cat > "$fixture_root/refresh-env.sh" <<'REFRESH'
+unset BASH_ENV
+sleep() {
+  if [[ "${FUNCNAME[1]:-}" == refresh_final_message && "$attempt" == 1 ]]; then
+    if [[ "$TEST_FAILURE" == marker* ]]; then
+      rm "$AUDIT_TRANSCRIPT_SOURCE_PATH"
+    else
+      cat "$TEST_CHANGE" >> "$AUDIT_TRANSCRIPT_SOURCE_PATH"
+    fi
+  fi
+  command sleep "$@"
+}
+perl() {
+  if [[ "${FUNCNAME[1]:-}" == _verdict_audit_write_exclusive_regular &&
+        "${record_path:-}" == "$TEST_SNAPSHOT" && -s "$TEST_SNAPSHOT" &&
+        ( "$TEST_FAILURE" == publish || "$TEST_FAILURE" == marker-write ||
+          ( "$TEST_FAILURE" == recover && ! -e "$TEST_HIT" ) ) ]]; then
+    # Occupy the staging name so the real exclusive write fails.
+    mkdir "$staged" && : > "$TEST_HIT"
+  fi
+  command perl "$@"
+}
+jq() {
+  if [[ "$TEST_FAILURE" == marker && "${FUNCNAME[1]:-}" == verdict_audit_failed_turn_snapshot ]]; then
+    : > "$TEST_HIT"
+    return 1
+  fi
+  command jq "$@"
+}
+REFRESH
+
+# Isolate each retry. Only the refresh failure cases seed a previous judgment.
 check_retry_capture() {
   local mode="$1" session="retry-$1" scope transcript writer="" out captured=no
   scope="$(printf '%s' "$session" | git hash-object --stdin)"
@@ -98,6 +137,28 @@ check_retry_capture() {
     (message("user";"<hook_prompt>Verify again</hook_prompt>") |
       .payload.internal_chat_message_metadata_passthrough =
         {content_item_metadata:[{provenance:{type:"harness",hook:true}}]})' > "$transcript"
+  if [[ "$mode" == publish || "$mode" == marker* || "$mode" == recover ]]; then
+    local hit="$state/$mode-hit" change="$state/$mode-change"
+    tail -n 2 "$transcript" > "$change"
+    jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",
+      content:[{type:"output_text",text:"All tests pass."}]}}' >> "$change"
+    head -n 3 "$transcript" > "$state/initial" && mv "$state/initial" "$transcript"
+    printf 'cksum-%s\n' "$(printf 'I am checking.' | cksum | tr ' \t' '--')" > "$state/verdict-last-uuid.git-$scope"
+    rm -f "$state/history-transcript.json"
+    out="$(jq -nc --arg session "$session" --arg path "$transcript" \
+      '{hook_event_name:"Stop",session_id:$session,transcript_path:$path}' |
+      BASH_ENV="$fixture_root/refresh-env.sh" TEST_FAILURE="$mode" TEST_HIT="$hit" TEST_CHANGE="$change" \
+      TEST_SNAPSHOT="$state/verdict-stop-message.jsonl.git-$scope" TEST_AUDIT_VERDICT=FAIL fixture_stop)"
+    [[ -e "$hit" ]] || bad "$mode missed the refresh failure"
+    if [[ "$mode" == recover ]]; then
+      check_contains "a later publication audits the appended reply" "$out" "fixture proof gap"
+      check_eq "the auditor sees the recovered reply" \
+        "$(jq -r '.[0].records[-1].texts[0]' "$state/history-transcript.json")" "All tests pass."
+    else
+      check_eq "$mode failure cannot release the previous reply" "$(jq -r .decision <<<"$out")" block
+    fi
+    return
+  fi
   if [[ "$mode" == delayed || "$mode" == shortened ]]; then
     # Synchronize with the first capture, regardless of machine speed.
     (
@@ -129,6 +190,23 @@ check_retry_capture() {
     out="$(jq -c 'del(.last_assistant_message)' <<<"$payload" |
       TEST_DROP_DURING_AUDIT=yes TEST_AUDIT_VERDICT=FAIL fixture_stop)"
     check_eq "loss of a flushed retry during audit blocks re-entry" "$(jq -r .decision <<<"$out")" block
+    return
+  fi
+  if [[ "$mode" == split || "$mode" == changed ]]; then
+    local suffix='tests pass.' accepted first
+    [[ "$mode" == split ]] || suffix='tests failed.'
+    out="$(TEST_RETRY_SUFFIX="$suffix" TEST_AUDIT_VERDICT=PASS fixture_stop <<<"$payload")"
+    check_eq "$mode retry accepts a completed PASS" "$out" ""
+    first="$(cat "$state/$session.generation")"
+    accepted="$(jq -er .generation "$state/last-verdict-index.json.git-$scope")"
+    if [[ -z "$first" || -z "$accepted" ]]; then
+      bad "$mode retry must invoke the auditor and publish its verdict index"
+    elif [[ "$mode" == split ]]; then
+      check_eq "native blocks of the supplied retry keep the first audit" "$accepted" "$first"
+    else
+      [[ "$accepted" != "$first" ]]
+      check_rc "changed native text requires a new audit" "$?"
+    fi
     return
   fi
   if [[ "$mode" == replay ]]; then
@@ -355,8 +433,14 @@ for host in claude codex unknown; do
         check_retry_capture pending
         check_retry_capture delayed
         check_retry_capture replay
+        check_retry_capture split
+        check_retry_capture changed
         check_retry_capture shortened
         check_retry_capture lost
+        check_retry_capture publish
+        check_retry_capture marker
+        check_retry_capture marker-write
+        check_retry_capture recover
 
         retained=no
         if jq -e '.evidence_summary.seen == 402 and

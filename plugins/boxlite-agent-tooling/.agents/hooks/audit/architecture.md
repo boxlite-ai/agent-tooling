@@ -154,6 +154,10 @@ Stop uses two selections from this reader.
 - Without a supplied reply, the summary reads the latest assistant message since the last request or attributed feedback. Its 256 KiB limit covers only the encoded reply. Earlier claims can still overflow the audit budget.
 - Verdict preflight retains the whole user turn. On a retry, it compares the latest reply after feedback with the supplied text. Commentary counts as evidence but cannot confirm a final reply.
 
+For the verdict checksum, preflight joins text blocks within one message without a separator.
+For example, `["All ", "tests pass."]` matches the supplied reply `All tests pass.` and keeps its audit.
+Separate assistant messages stay in order with a blank line between them.
+
 If the texts differ or the reply is missing, preflight refreshes up to ten times at 200 ms intervals.
 Each refresh and audit re-entry checks the length and digest of the previously captured bytes.
 The host can append records, but a shorter or rewritten transcript leaves the evidence incomplete.
@@ -161,6 +165,7 @@ The host can append records, but a shorter or rewritten transcript leaves the ev
 | Result | Audit evidence |
 | --- | --- |
 | Matching append | The native turn contains the reply once. |
+| Refresh cannot publish a snapshot or its failure marker | Skip the old snapshot and retry. If the final attempt fails, Stop blocks. |
 | Only Stop has the retry | The last valid capture includes an assistant record with `source: "stop_payload"`. Its text counts toward the checksum and byte budget. The file hash covers only native bytes, so the snapshot omits `native_range`. |
 | Neither source has the retry, or claims exceed the budget | Evidence stays incomplete. An earlier judgment cannot release the retry. |
 

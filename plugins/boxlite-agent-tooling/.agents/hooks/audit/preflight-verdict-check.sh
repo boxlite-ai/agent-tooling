@@ -684,12 +684,12 @@ extract_final_message() {
     if [[ -n "${VERDICT_EXTRACTOR_CMD:-}" ]]; then
       FINAL_TEXT="$PREEXTRACTED_FINAL_TEXT"
     else
-      # prepare_audit_transcript already selected the turn. Bind the checksum
-      # to exactly the claims in that snapshot, including earlier attempts.
+      # Match the host's concatenation within a reply so a late native append
+      # keeps the supplied reply's identity. Separate distinct messages only.
       FINAL_TEXT="$(jq -rs '
         select(length == 1 and .[0].type? == "verdict_final_turn_snapshot"
                and (.[0].records? | type) == "array")
-        | [.[0].records[] | select(.kind? == "assistant") | .texts[]? | strings]
+        | [.[0].records[] | select(.kind? == "assistant") | [.texts[]? | strings] | join("")]
         | join("\n\n")' "$transcript_path" 2>/dev/null || true)"
     fi
   fi
@@ -712,8 +712,15 @@ refresh_final_message() {
     sleep 0.2
     if [[ "$AUDIT_TRANSCRIPT_REFRESHABLE" == true ]]; then
       [[ "$attempt" != 10 ]] || mode=settled
-      prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh "$mode" \
-        >/dev/null 2>&1 || true
+      if ! prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh "$mode" \
+          >/dev/null 2>&1; then
+        # The previous file can still look complete even when publication of
+        # its replacement failed. Never extract from it on a failed attempt.
+        if [[ "$mode" == settled ]]; then
+          block "Verdict gate could not publish the refreshed transcript snapshot. Check the session state path and retry."
+        fi
+        continue
+      fi
     fi
     extract_final_message
     [[ "$transcript_snapshot_truncated" != true && "$FINAL_ID" != "$previous_id" ]] && break
