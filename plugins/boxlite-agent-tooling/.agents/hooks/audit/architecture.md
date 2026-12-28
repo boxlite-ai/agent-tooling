@@ -149,6 +149,21 @@ The reader checks [host attribution](../../skills/boxlite-verdict-audit/referenc
 
 Earlier history contributes only `source_sha256`; runner keeps/cleans a private bounded snapshot, with `-` meaning explicitly incomplete; bookkeeping never substitutes execution proof.
 
+Stop uses two selections from this reader.
+
+- Without a supplied reply, the summary reads the latest assistant message since the last request or attributed feedback. Its 256 KiB limit covers only the encoded reply. Earlier claims can still overflow the audit budget.
+- Verdict preflight retains the whole user turn. On a retry, it compares the latest reply after feedback with the supplied text. Commentary counts as evidence but cannot confirm a final reply.
+
+If the texts differ or the reply is missing, preflight refreshes up to ten times at 200 ms intervals.
+Each refresh and audit re-entry checks the length and digest of the previously captured bytes.
+The host can append records, but a shorter or rewritten transcript leaves the evidence incomplete.
+
+| Result | Audit evidence |
+| --- | --- |
+| Matching append | The native turn contains the reply once. |
+| Only Stop has the retry | The last valid capture includes an assistant record with `source: "stop_payload"`. Its text counts toward the checksum and byte budget. The file hash covers only native bytes, so the snapshot omits `native_range`. |
+| Neither source has the retry, or claims exceed the budget | Evidence stays incomplete. An earlier judgment cannot release the retry. |
+
 ### Bookkeeping snapshot selection
 
 After preview reduction, binary search retains the largest earliest-tool prefix fitting the cap, final LF included; claims stay whole or use existing fallback.
