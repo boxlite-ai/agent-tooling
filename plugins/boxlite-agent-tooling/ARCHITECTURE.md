@@ -95,6 +95,11 @@ See [attempt ownership and next actions](.agents/hooks/audit/architecture.md#com
 
 See [auditor deadlines and recording windows](.agents/hooks/audit/architecture.md#timed-subagents).
 
+Stop retries retain the [original request and tool evidence](.agents/hooks/audit/architecture.md#final-turn-bookkeeping-reader)
+across host-marked feedback. For verdicts with unread transcript coverage or blocked proof,
+validation and recording require verified finding evidence matching each new finding.
+Replaying a recorded decision preserves its original outcome.
+
 ### Audit progress
 
 History inspection for commit, push, and verdict, plus design status, uses `.agents/lib/audit-loop.jq` for read-only classification.
