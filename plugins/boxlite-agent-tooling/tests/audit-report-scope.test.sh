@@ -182,9 +182,13 @@ if [[ "$mode" != --publication ]]; then
       ln -s state-real "$repo/.agents/state"; write_check "$dossier" 2
       rm "$repo/.agents/state"; mv "$repo/.agents/state-real" "$repo/.agents/state"
       if [[ "$kind" == commit ]]; then
+        # The open commit assignment follows the Git change across prompts (#756).
         printf '101-201-2\n' > "$repo/.agents/state/verdict-prompt-epoch.$scope"
-        write_check "$dossier" 2
-        printf '101-201-1\n' > "$repo/.agents/state/verdict-prompt-epoch.$scope"
+        write_check "$dossier" 0
+        expect 'assigned commit report passes deadline hook after prompt change' "$deadline_status" 0
+        expect 'report permission leaves the same commit attempt open' \
+          "$(audit_reflection_gate "$context" inspect | jq -c .state)" "$before"
+        write_check "$repo/.agents/state/other-report.json" 2
       else
         mv "$repo/.agents/state/verdict-request.$scope" "$scratch/request"
         write_check "$dossier" 2
