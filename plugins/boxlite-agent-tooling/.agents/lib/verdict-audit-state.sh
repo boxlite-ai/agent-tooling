@@ -277,9 +277,10 @@ verdict_audit_copy_regular_state() {  # source destination max-bytes
 # become bounded previews plus size/hash metadata. Claim truncation is fail-closed.
 # This bounded representation serves triage and history bookkeeping. Auditors verify
 # the selected turn in native records; previews alone are not proof.
-_verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-max emit-identity
+_verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-max emit-identity mode
   local source="$1" destination="$2" max_turn_bytes="$3" max_snapshot_bytes="$4"
-  local emit_identity="$5" source_identity snapshot_identity="" snapshot_bytes
+  local emit_identity="$5" mode="$6" source_identity snapshot_identity="" snapshot_bytes
+  case "$mode" in turn|stop|settled|reply) ;; *) return 1 ;; esac
   [[ "$max_turn_bytes" =~ ^[1-9][0-9]*$ \
      && "$max_snapshot_bytes" =~ ^[1-9][0-9]*$ \
      && ( "$emit_identity" == 0 || "$emit_identity" == 1 ) ]] || return 1
@@ -300,9 +301,16 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
     (
     set -o pipefail
     perl -MFcntl=:DEFAULT -MJSON::PP -MDigest::SHA -MEncode=encode_utf8 -MScalar::Util=refaddr -e '
-    my ($path, $max_turn, $max_snapshot, $expected) = @ARGV;
+    my ($path, $max_turn, $max_snapshot, $expected, $mode, $prefix) = @ARGV;
     $SIG{ALRM} = sub { exit 1 };
     alarm 15;
+    my $supplied = "";
+    if ($mode eq "stop" || $mode eq "settled") {
+      binmode STDIN;
+      local $/;
+      my $raw = <STDIN> // "";
+      $supplied = Encode::decode_utf8($raw, 1);
+    }
     exit 1 if lstat($path) && -l _;
     my $flags = O_RDONLY | O_NONBLOCK;
     $flags |= Fcntl::O_NOFOLLOW() if defined &Fcntl::O_NOFOLLOW;
@@ -405,15 +413,19 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
       }
       return 1;
     }
-    sub is_real_user {
+    sub user_boundary {
       my ($record, $line) = @_;
+      my $kind = "";
       for my $object (recognized_role_objects($record)) {
         next unless (($object->{type} // "") eq "user"
           || ($object->{role} // "") eq "user");
-        next if is_hook_feedback($record, $object, $line);
-        return 1 if direct_text_content(role_object_content($record, $object));
+        if (is_hook_feedback($record, $object, $line)) {
+          $kind = "hook";
+        } elsif (direct_text_content(role_object_content($record, $object))) {
+          return "user";
+        }
       }
-      return 0;
+      return $kind;
     }
     sub tool_objects {
       my ($record) = @_;
@@ -551,6 +563,7 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
     my ($position, $pending, $scanned) = ($before[7], "", 0);
     my $found_user = 0;
     my (@turn_lines, @turn_records);
+    my ($retry, @latest);
     while (1) {
       my $last = length($pending) - 1;
       my $newline = $last > 0 ? rindex($pending, "\n", $last - 1) : -1;
@@ -590,9 +603,23 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
       exit 1 if ref($record) eq "HASH"
         && ($record->{type} // "") eq "verdict_final_turn_snapshot";
       push @turn_lines, $line;
-      if (is_real_user($record, $line)) {
+      my $boundary = user_boundary($record, $line);
+      if ($boundary eq "user") {
         $found_user = 1;
         last;
+      }
+      # Feedback ends the latest attempt, but only a user ends the audit turn.
+      if ($mode ne "turn") {
+        $retry = 1 if $boundary eq "hook";
+        if (!$retry && !@latest) {
+          my $commentary = ref($record) eq "HASH" && ref($record->{payload}) eq "HASH"
+            && ($record->{payload}->{phase} // "") eq "commentary";
+          @latest = assistant_texts($record) unless $commentary;
+        }
+        if ($mode eq "reply") {
+          last if $retry || @latest;
+          next;
+        }
       }
       push @turn_records, $record;
     }
@@ -626,12 +653,23 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
     }
     my $turn_start = $before[7] - $turn_bytes;
     my $turn_digest = Digest::SHA->new(256);
+    # Verify the already observed bytes during the existing hash pass. A
+    # shorter or rewritten log could otherwise erase the retry boundary.
+    my ($prefix_size, $prefix_hash);
+    if (length($prefix)) {
+      ($prefix_size, $prefix_hash) = $prefix =~ /\A([1-9][0-9]*):([0-9a-f]{64})\z/;
+      exit 1 unless defined($prefix_size) && $prefix_size <= $before[7];
+    }
     my $hashed = 0;
     sysseek($fh, 0, 0) or exit 1;
     while ($hashed < $before[7]) {
       my $chunk = "";
       my $count = sysread($fh, $chunk, 65536);
       exit 1 unless $count && index($chunk, "\0") < 0;
+      if (defined($prefix_size) && $hashed < $prefix_size && $hashed + $count >= $prefix_size) {
+        my $previous = $source_digest->clone->add(substr($chunk, 0, $prefix_size - $hashed));
+        exit 1 unless $previous->hexdigest eq $prefix_hash;
+      }
       $source_digest->add($chunk);
       $turn_digest->add(substr($chunk, $turn_start > $hashed ? $turn_start - $hashed : 0))
         if $hashed + $count > $turn_start;
@@ -666,12 +704,40 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
       && $verify_digest->hexdigest eq $first_digest
       && $verified[0] == $verified_named[0] && $verified[1] == $verified_named[1];
 
+    if ($mode eq "reply") {
+      my $text = encode_utf8($encoder->encode(join("\n", @latest)));
+      exit 1 if length($text) + 1 > $max_snapshot;
+      print STDOUT $text, "\n" or exit 1;
+      exit 0;
+    }
     my $native_range = $found_user ? {
       device_inode => "$before[0]:$before[1]",
       start_byte => $turn_start, end_byte => $before[7], sha256 => $turn_sha256,
     } : undef;
+    my $pending_retry = 0;
+    if ($retry) {
+      # The host concatenates output blocks. Shell substitution strips final LFs.
+      my $terminal = join("", @latest);
+      $terminal =~ s/\n+\z//;
+      if (!length($terminal) || (length($supplied) && $terminal ne $supplied)) {
+        $native_range = undef;
+        $pending_retry = 1;
+      }
+      if ($pending_retry && $mode eq "settled" && length($supplied)) {
+        # Charge the missing reply before fitting tool previews.
+        $pending_retry = 0;
+        my $bytes = length(encode_utf8($supplied));
+        $claim_bytes += $bytes;
+        $final_turn_bytes += $bytes;
+        push @assistant_records, {
+          kind => "assistant", sequence => ++$sequence, source => "stop_payload", texts => [$supplied],
+        };
+      }
+    }
     my $build_manifest = sub {
       my ($claims_truncated, $keep_tools, $result_preview, $call_preview) = @_;
+      # Retain the file identity for the wait without exposing stale claims.
+      ($claims_truncated, $keep_tools) = (1, 0) if $pending_retry;
       my @records = $claims_truncated ? () : @assistant_records;
       my ($previewed, $previewed_bytes, $omitted_count, $omitted_evidence_bytes) = (0, 0, 0, 0);
       if (!$claims_truncated) {
@@ -766,7 +832,7 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
     exit 1 if length($output) + 1 > $max_snapshot;
     alarm 0;
     print STDOUT $output, "\n" or exit 1;
-    ' "$source" "$max_turn_bytes" "$max_snapshot_bytes" "$source_identity" \
+    ' "$source" "$max_turn_bytes" "$max_snapshot_bytes" "$source_identity" "$mode" "${7:-}" \
       | verdict_audit_write_exclusive_regular_identity "$destination"
     )
   )"; then
@@ -798,11 +864,19 @@ _verdict_audit_snapshot_final_turn() {  # source destination turn-max snapshot-m
 }
 
 verdict_audit_snapshot_final_turn() {  # source destination max-source-bytes max-snapshot-bytes
-  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 0
+  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 0 turn
 }
 
 verdict_audit_snapshot_final_turn_identity() {  # source destination source-max snapshot-max -> device:inode
-  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 1
+  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 1 turn
+}
+
+verdict_audit_snapshot_stop_identity() {  # stop|settled, optional observed prefix, Stop text on stdin
+  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 1 "$5" "${6:-}"
+}
+
+verdict_audit_snapshot_reply_identity() {  # same file checks, latest reply as a JSON string
+  _verdict_audit_snapshot_final_turn "$1" "$2" "$3" "$4" 1 reply
 }
 
 # Build the same wire record when Codex supplies Stop.last_assistant_message instead of

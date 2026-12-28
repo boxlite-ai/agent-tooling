@@ -25,6 +25,31 @@ request="$(bash "$plugin/scripts/timed-user-prompt.sh" request "$state" "$spec")
 out="$(printf '%s' '{"session_id":"test"}' | bash "$plugin/.agents/hooks/stop-gate.sh")"
 jq -e '.decision=="block" and (.reason|contains("Have you reviewed"))' <<<"$out" >/dev/null
 [[ -z "$(printf '%s' '{"session_id":"other"}' | bash "$plugin/scripts/continue-timed-prompts.sh")" ]]
+# A short retry must reach the pending confirmation even when the audit cannot
+# retain all claims. A too-large latest message still fails the summary read.
+jq -nc '
+  def reply($size): {type:"response_item",payload:{type:"message",role:"assistant",
+    content:[{type:"output_text",text:("x" * $size)}]}};
+  {type:"user",message:{content:"Review."}}, reply(270000),
+  {type:"response_item",payload:{type:"message",role:"user",
+    content:[{type:"input_text",text:"Verify again."}],
+    internal_chat_message_metadata_passthrough:{
+      content_item_metadata:[{provenance:{type:"harness",hook:true}}]}}},
+  reply(1)' > "$scratch/retry.jsonl"
+retry_stop() {
+  jq -nc --arg path "$scratch/retry.jsonl" \
+    '{session_id:"test",hook_event_name:"Stop",stop_hook_active:true,transcript_path:$path}' |
+    BOXLITE_HOOK_HOST=codex bash "$plugin/.agents/hooks/stop-gate.sh"
+}
+out="$(retry_stop)" || { echo "FAIL: earlier overflow blocked the retry confirmation" >&2; exit 1; }
+jq -e '.decision=="block" and (.reason|contains("Have you reviewed"))' <<<"$out" >/dev/null
+sed -n '2p' "$scratch/retry.jsonl" > "$scratch/large.jsonl"
+mv "$scratch/large.jsonl" "$scratch/retry.jsonl"
+rc=0
+retry_stop > "$scratch/out" 2> "$scratch/error" || rc=$?
+[[ "$rc" == 2 ]] && grep -Fq 'cannot read the final reply' "$scratch/error" ||
+  { echo "FAIL: oversized latest reply escaped the summary limit" >&2; exit 1; }
+
 out="$(BOXLITE_HOOK_HOST=generic stop)"
 jq -e --argjson request "$request" '
   ($request.id[:12]) as $ref | .decision == "block" and (.reason |

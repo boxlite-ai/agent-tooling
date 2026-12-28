@@ -674,6 +674,7 @@ PREEXTRACTED_FINAL_TEXT=""
 AUDIT_TRANSCRIPT_SOURCE_PATH=""
 AUDIT_TRANSCRIPT_REFRESHABLE=false
 AUDIT_TRANSCRIPT_SOURCE_KIND="transcript"
+AUDIT_TRANSCRIPT_PREFIX=""
 identify_final_message() {
   FINAL_ID="cksum-$(printf '%s' "$FINAL_TEXT" | cksum | tr ' \t' '--')"
 }
@@ -683,12 +684,12 @@ extract_final_message() {
     if [[ -n "${VERDICT_EXTRACTOR_CMD:-}" ]]; then
       FINAL_TEXT="$PREEXTRACTED_FINAL_TEXT"
     else
-      # prepare_audit_transcript already selected the turn. Bind the checksum
-      # to exactly the claims in that snapshot, including earlier attempts.
+      # Match the host's concatenation within a reply so a late native append
+      # keeps the supplied reply's identity. Separate distinct messages only.
       FINAL_TEXT="$(jq -rs '
         select(length == 1 and .[0].type? == "verdict_final_turn_snapshot"
                and (.[0].records? | type) == "array")
-        | [.[0].records[] | select(.kind? == "assistant") | .texts[]? | strings]
+        | [.[0].records[] | select(.kind? == "assistant") | [.texts[]? | strings] | join("")]
         | join("\n\n")' "$transcript_path" 2>/dev/null || true)"
     fi
   fi
@@ -701,6 +702,29 @@ use_payload_message() {
   FINAL_TEXT="$last_assistant_message"
   FINAL_SOURCE="payload"
   identify_final_message
+}
+
+# A failed capture, including a missing retry, must never count as an
+# unchanged reply. Only the final refresh may supplement a valid capture.
+refresh_final_message() {
+  local previous_id="$1" attempt mode=stop
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 0.2
+    if [[ "$AUDIT_TRANSCRIPT_REFRESHABLE" == true ]]; then
+      [[ "$attempt" != 10 ]] || mode=settled
+      if ! prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh "$mode" \
+          >/dev/null 2>&1; then
+        # The previous file can still look complete even when publication of
+        # its replacement failed. Never extract from it on a failed attempt.
+        if [[ "$mode" == settled ]]; then
+          block "Verdict gate could not publish the refreshed transcript snapshot. Check the session state path and retry."
+        fi
+        continue
+      fi
+    fi
+    extract_final_message
+    [[ "$transcript_snapshot_truncated" != true && "$FINAL_ID" != "$previous_id" ]] && break
+  done
 }
 
 # Resolve the current audited message before looking at any dossier. Session ownership
@@ -722,15 +746,7 @@ resolve_final_message() {
      && { [[ -z "$FINAL_TEXT" && "$AUDIT_TRANSCRIPT_SOURCE_KIND" != failed ]] \
           || [[ "$transcript_snapshot_truncated" == true \
                 && "$AUDIT_TRANSCRIPT_REFRESHABLE" == true ]]; }; then
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      sleep 0.2
-      if [[ "$AUDIT_TRANSCRIPT_REFRESHABLE" == true ]]; then
-        prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh \
-          >/dev/null 2>&1 || true
-      fi
-      extract_final_message
-      [[ -n "$FINAL_TEXT" && "$transcript_snapshot_truncated" != true ]] && break
-    done
+    refresh_final_message ""
   fi
   # Codex permits a null transcript_path and supplies this stable Stop field. Apply it
   # only after the transcript flush window so one trailing fragment cannot hide an
@@ -1518,6 +1534,7 @@ capture_bounded_extractor() {  # source-path destination-path max-bytes
 
 prepare_audit_transcript() {
   local source_path="${1:-$transcript_path}" refresh_mode="${2:-initial}"
+  local capture_mode="${3:-stop}"
   local staged extracted snapshot_body raw_snapshot raw_body extracted_snapshot
   local staged_identity="" extracted_identity="" snapshot_state=""
   if [[ "$refresh_mode" != refresh ]]; then
@@ -1541,6 +1558,17 @@ prepare_audit_transcript() {
       AUDIT_TRANSCRIPT_SOURCE_KIND="failed"
       return 0
     fi
+    # The initial Stop has already waited. Revalidate its evidence before
+    # consuming the dossier. Source loss cannot become payload-only.
+    if [[ -n "$reentry_prompt_epoch" && -n "${VERDICT_STOP_REENTRY_PREFIX:-}" ]]; then
+      AUDIT_TRANSCRIPT_PREFIX="$VERDICT_STOP_REENTRY_PREFIX"
+      capture_mode=settled
+    fi
+  fi
+  if [[ -n "$AUDIT_TRANSCRIPT_PREFIX" && ! -s "$source_path" ]]; then
+    fail_transcript_snapshot "$source_path" || return 1
+    transcript_path="$payload_transcript_file"
+    return 0
   fi
   # A refresh keeps what it cannot replace. Several exits below return without
   # publishing a snapshot — the source vanished, or the record could not be
@@ -1613,9 +1641,10 @@ prepare_audit_transcript() {
         AUDIT_TRANSCRIPT_SOURCE_KIND="failed"
       fi
     fi
-  elif staged_identity="$(verdict_audit_snapshot_final_turn_identity \
-      "$source_path" "$staged" \
-      "$verdict_audit_final_turn_max_bytes" "$transcript_turn_max_bytes")"; then
+  elif staged_identity="$(printf '%s' "$last_assistant_message" \
+      | verdict_audit_snapshot_stop_identity "$source_path" "$staged" \
+        "$verdict_audit_final_turn_max_bytes" "$transcript_turn_max_bytes" \
+        "$capture_mode" "$AUDIT_TRANSCRIPT_PREFIX")"; then
     snapshot_state="$(verdict_audit_read_regular_state \
       "$staged" "$transcript_turn_max_bytes" json \
       "$staged_identity" 2>/dev/null)" || snapshot_state=""
@@ -1625,12 +1654,20 @@ prepare_audit_transcript() {
         "$staged" "$staged_identity" 2>/dev/null || true
       publish_record_for_current_epoch \
         "$payload_transcript_file" "$snapshot_body" || return 1
-      transcript_snapshot_truncated="$(printf '%s' "$snapshot_body" \
-        | jq -r 'if .truncated == true then "true" else "false" end' \
-          2>/dev/null || echo true)"
+      # A complete first read can lose evidence too. Bind every nonempty
+      # native capture before a refresh or the handoff to the auditor.
+      read -r AUDIT_TRANSCRIPT_SOURCE_KIND AUDIT_TRANSCRIPT_PREFIX < <(
+        printf '%s' "$snapshot_body" | jq -er '
+          [(if .truncated then "failed"
+            elif .records[-1].source == "stop_payload" then "supplemented"
+            else "transcript" end),
+           (if .source_bytes > 0 then "\(.source_bytes):\(.source_sha256)" else "" end)]
+          | join(" ")'
+      ) || return 1
+      transcript_snapshot_truncated=false
+      [[ "$AUDIT_TRANSCRIPT_SOURCE_KIND" != failed ]] || transcript_snapshot_truncated=true
       AUDIT_TRANSCRIPT_SOURCE_PATH="$source_path"
       AUDIT_TRANSCRIPT_REFRESHABLE=true
-      AUDIT_TRANSCRIPT_SOURCE_KIND="transcript"
     else
       cleanup_bounded_capture_destination \
         "$staged" "$staged_identity" 2>/dev/null || true
@@ -1721,6 +1758,7 @@ ${runner_error:0:2048}"
     | ( cd "$repo_root" \
         && CLAUDE_PROJECT_DIR="$project_dir" \
           VERDICT_STOP_REENTRY_INCOMPLETE="$transcript_snapshot_truncated" \
+          VERDICT_STOP_REENTRY_PREFIX="$AUDIT_TRANSCRIPT_PREFIX" \
           VERDICT_STOP_STARTED_AT="$verdict_gate_started_at" \
           VERDICT_STOP_REENTRY_EPOCH="$entry_prompt_epoch" bash "${BASH_SOURCE[0]}" )
   exit $?
@@ -1795,6 +1833,9 @@ if ! prepare_audit_transcript; then
 fi
 resolve_final_message
 if [[ "$transcript_snapshot_truncated" == true ]]; then
+  if [[ -n "$reentry_prompt_epoch" && "${VERDICT_STOP_REENTRY_INCOMPLETE:-false}" != true ]]; then
+    block "Verdict evidence changed or disappeared during the audit. Restore the transcript and retry."
+  fi
   if [[ -z "$FINAL_TEXT" ]]; then
     FINAL_TEXT="Verdict evidence is incomplete because the final-turn snapshot exceeded its byte limit."
     FINAL_SOURCE="transcript"
@@ -2114,24 +2155,19 @@ fi
 # Flush-race guard: if the newest transcript message is the one already judged, the
 # harness fired Stop before appending this turn's final text. Wait briefly for the
 # fresh message; if none arrives there is nothing new to judge → allow. A message
-# is never judged twice. A payload-only message has nothing to flush: only Codex's
-# active-hook signal plus an identical content identity proves that call is recursive.
+# is never judged twice. For supplied or supplemented text, only an active
+# hook and an identical content identity establish recursion.
 recorded_id="$(verdict_audit_read_single_record "$last_uuid_file" 2>/dev/null || echo '')"
 if [[ -n "$FINAL_ID" && -n "$recorded_id" && "$FINAL_ID" == "$recorded_id" ]]; then
-  if [[ "$FINAL_SOURCE" == "payload" && "$stop_hook_active" == "true" ]]; then
+  if [[ "$stop_hook_active" == true && ( "$FINAL_SOURCE" == payload || "$FINAL_SOURCE" == supplemented ) ]]; then
     log_decision race stale-allow
     allow_with_note "[verdict-gate] Stop payload unchanged during active hook → allow"
   fi
   if [[ "$FINAL_SOURCE" == "transcript" ]]; then
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      sleep 0.2
-      if [[ "$AUDIT_TRANSCRIPT_REFRESHABLE" == true ]]; then
-        prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh \
-          >/dev/null 2>&1 || true
-      fi
-      extract_final_message
-      [[ "$FINAL_ID" != "$recorded_id" ]] && break
-    done
+    refresh_final_message "$recorded_id"
+    if [[ "$transcript_snapshot_truncated" == true ]]; then
+      block "Verdict evidence became incomplete while waiting for the current reply."
+    fi
     [[ -z "$FINAL_TEXT" ]] && use_payload_message
     if [[ -z "$FINAL_TEXT" || "$FINAL_ID" == "$recorded_id" ]]; then
       log_decision race stale-allow

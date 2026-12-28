@@ -39,8 +39,18 @@ for candidate in "$TEST_TRANSCRIPT_STORE"/*.jsonl; do
 done
 [[ -n "$transcript" ]] || exit 92
 cp "$transcript" "$state/received.jsonl"
+if [[ "${TEST_DROP_DURING_AUDIT:-}" == yes ]]; then
+  mv "$transcript" "$state/removed.jsonl"
+fi
 if [[ "${TEST_APPEND_DURING_AUDIT:-}" == yes ]]; then
   printf '%s\n' '{"type":"metadata","event":"fixture append after capture"}' >> "$transcript"
+fi
+if [[ -n "${TEST_RETRY_SUFFIX:-}" && ! -e "$state/$session.generation" ]]; then
+  # The first audit sees a supplied reply before its native blocks arrive.
+  printf '%s\n' "$VERDICT_AUDITOR_GENERATION" > "$state/$session.generation"
+  jq -nc --arg suffix "$TEST_RETRY_SUFFIX" '
+    {type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+      content:[{type:"output_text",text:"All "},{type:"output_text",text:$suffix}]}}' >> "$transcript"
 fi
 # The stub resolves fixture storage, not a production discovery implementation.
 # It establishes handoff behavior; independent skill evaluations check judgment.
@@ -78,6 +88,152 @@ export TEST_HISTORY_RESULT_HELPER="$plugin_root/tests/audit/fixtures/audit-histo
 export VERDICT_AUDITOR_CMD='bash "$TRANSCRIPT_TEST_AUDITOR"'
 export VERDICT_CLASSIFIER_CMD=false
 unset VERDICT_EXTRACTOR_CMD
+
+# Leave the judged snapshot readable while making its replacement fail.
+cat > "$fixture_root/refresh-env.sh" <<'REFRESH'
+unset BASH_ENV
+sleep() {
+  if [[ "${FUNCNAME[1]:-}" == refresh_final_message && "$attempt" == 1 ]]; then
+    if [[ "$TEST_FAILURE" == marker* ]]; then
+      rm "$AUDIT_TRANSCRIPT_SOURCE_PATH"
+    else
+      cat "$TEST_CHANGE" >> "$AUDIT_TRANSCRIPT_SOURCE_PATH"
+    fi
+  fi
+  command sleep "$@"
+}
+perl() {
+  if [[ "${FUNCNAME[1]:-}" == _verdict_audit_write_exclusive_regular &&
+        "${record_path:-}" == "$TEST_SNAPSHOT" && -s "$TEST_SNAPSHOT" &&
+        ( "$TEST_FAILURE" == publish || "$TEST_FAILURE" == marker-write ||
+          ( "$TEST_FAILURE" == recover && ! -e "$TEST_HIT" ) ) ]]; then
+    # Occupy the staging name so the real exclusive write fails.
+    mkdir "$staged" && : > "$TEST_HIT"
+  fi
+  command perl "$@"
+}
+jq() {
+  if [[ "$TEST_FAILURE" == marker && "${FUNCNAME[1]:-}" == verdict_audit_failed_turn_snapshot ]]; then
+    : > "$TEST_HIT"
+    return 1
+  fi
+  command jq "$@"
+}
+REFRESH
+
+# Isolate each retry. Only the refresh failure cases seed a previous judgment.
+check_retry_capture() {
+  local mode="$1" session="retry-$1" scope transcript writer="" out captured=no
+  scope="$(printf '%s' "$session" | git hash-object --stdin)"
+  transcript="$TEST_TRANSCRIPT_STORE/$session.jsonl"
+  jq -nc --arg session "$session" --arg repo "$repo" '
+    def message($role; $text):
+      {type:"response_item",payload:{type:"message",role:$role,
+       content:[{type:(if $role=="user" then "input_text" else "output_text" end),text:$text}]}};
+    {type:"session_meta",payload:{id:$session,cwd:$repo}},
+    message("user";"Check the build."),
+    message("assistant";"I am checking."),
+    {type:"response_item",payload:{type:"function_call_output",call_id:"build",output:"exit 1"}},
+    (message("user";"<hook_prompt>Verify again</hook_prompt>") |
+      .payload.internal_chat_message_metadata_passthrough =
+        {content_item_metadata:[{provenance:{type:"harness",hook:true}}]})' > "$transcript"
+  if [[ "$mode" == publish || "$mode" == marker* || "$mode" == recover ]]; then
+    local hit="$state/$mode-hit" change="$state/$mode-change"
+    tail -n 2 "$transcript" > "$change"
+    jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",
+      content:[{type:"output_text",text:"All tests pass."}]}}' >> "$change"
+    head -n 3 "$transcript" > "$state/initial" && mv "$state/initial" "$transcript"
+    printf 'cksum-%s\n' "$(printf 'I am checking.' | cksum | tr ' \t' '--')" > "$state/verdict-last-uuid.git-$scope"
+    rm -f "$state/history-transcript.json"
+    out="$(jq -nc --arg session "$session" --arg path "$transcript" \
+      '{hook_event_name:"Stop",session_id:$session,transcript_path:$path}' |
+      BASH_ENV="$fixture_root/refresh-env.sh" TEST_FAILURE="$mode" TEST_HIT="$hit" TEST_CHANGE="$change" \
+      TEST_SNAPSHOT="$state/verdict-stop-message.jsonl.git-$scope" TEST_AUDIT_VERDICT=FAIL fixture_stop)"
+    [[ -e "$hit" ]] || bad "$mode missed the refresh failure"
+    if [[ "$mode" == recover ]]; then
+      check_contains "a later publication audits the appended reply" "$out" "fixture proof gap"
+      check_eq "the auditor sees the recovered reply" \
+        "$(jq -r '.[0].records[-1].texts[0]' "$state/history-transcript.json")" "All tests pass."
+    else
+      check_eq "$mode failure cannot release the previous reply" "$(jq -r .decision <<<"$out")" block
+    fi
+    return
+  fi
+  if [[ "$mode" == delayed || "$mode" == shortened ]]; then
+    # Synchronize with the first capture, regardless of machine speed.
+    (
+      for ((i=0; i<500; i++)); do
+        if [[ -s "$state/verdict-stop-message.jsonl.git-$scope" ]]; then
+          if [[ "$mode" == shortened ]]; then
+            # Keep the same inode and the neutral reply, but lose the tool and feedback.
+            head -n 3 "$transcript" > "$state/shorter" && cat "$state/shorter" > "$transcript"
+            exit
+          fi
+          jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+            content:[{type:"output_text",text:"All tests pass."}]}}' >> "$transcript"
+          exit
+        fi
+        sleep 0.02
+      done
+      exit 1
+    ) &
+    writer=$!
+  fi
+  rm -f "$state/history-transcript.json"
+  local payload
+  payload="$(jq -nc --arg session "$session" --arg path "$transcript" '
+    {hook_event_name:"Stop",session_id:$session,transcript_path:$path,
+     stop_hook_active:true,last_assistant_message:"All tests pass."}')"
+  if [[ "$mode" == lost ]]; then
+    jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
+      content:[{type:"output_text",text:"All tests pass."}]}}' >> "$transcript"
+    out="$(jq -c 'del(.last_assistant_message)' <<<"$payload" |
+      TEST_DROP_DURING_AUDIT=yes TEST_AUDIT_VERDICT=FAIL fixture_stop)"
+    check_eq "loss of a flushed retry during audit blocks re-entry" "$(jq -r .decision <<<"$out")" block
+    return
+  fi
+  if [[ "$mode" == split || "$mode" == changed ]]; then
+    local suffix='tests pass.' accepted first
+    [[ "$mode" == split ]] || suffix='tests failed.'
+    out="$(TEST_RETRY_SUFFIX="$suffix" TEST_AUDIT_VERDICT=PASS fixture_stop <<<"$payload")"
+    check_eq "$mode retry accepts a completed PASS" "$out" ""
+    first="$(cat "$state/$session.generation")"
+    accepted="$(jq -er .generation "$state/last-verdict-index.json.git-$scope")"
+    if [[ -z "$first" || -z "$accepted" ]]; then
+      bad "$mode retry must invoke the auditor and publish its verdict index"
+    elif [[ "$mode" == split ]]; then
+      check_eq "native blocks of the supplied retry keep the first audit" "$accepted" "$first"
+    else
+      [[ "$accepted" != "$first" ]]
+      check_rc "changed native text requires a new audit" "$?"
+    fi
+    return
+  fi
+  if [[ "$mode" == replay ]]; then
+    check_eq "the supplemented retry accepts its PASS" \
+      "$(TEST_AUDIT_VERDICT=PASS fixture_stop <<<"$payload")" ""
+    check_contains "an identical active retry skips a second audit" \
+      "$(TEST_AUDIT_VERDICT=FAIL fixture_stop <<<"$payload")" "Stop payload unchanged"
+    return
+  fi
+  out="$(TEST_AUDIT_VERDICT=FAIL fixture_stop <<<"$payload")"
+  if [[ -n "$writer" ]]; then
+    if wait "$writer"; then ok "$mode transcript changed after the first capture"
+    else bad "transcript change missed the first capture"; fi
+  fi
+  if [[ "$mode" == shortened ]]; then
+    check_eq "a shorter capture cannot release the earlier reply" "$(jq -r .decision <<<"$out")" block
+    return
+  fi
+  check_contains "$mode retry goes through the auditor" "$out" "fixture proof gap"
+  if jq -e --arg mode "$mode" --argjson bytes "$(wc -c < "$transcript")" '
+      .[0] | .truncated == false and .evidence_summary.seen == 1
+      and [.records[] | select(.kind == "assistant") | .texts[]] == ["I am checking.", "All tests pass."]
+      and (if $mode == "delayed" then .native_range.end_byte == $bytes
+           else (has("native_range") | not) and .records[-1].source == "stop_payload" end)
+    ' "$state/history-transcript.json" >/dev/null 2>&1; then captured=yes; fi
+  check_eq "$mode retry retains tools, both claims and the correct range" "$captured" yes
+}
 
 for host in claude codex unknown; do
   for entry in runner stop no-source; do
@@ -274,6 +430,18 @@ for host in claude codex unknown; do
         "$(cat "$index" 2>/dev/null)" "$payload_index"
 
       if [[ "$host" == codex ]]; then
+        check_retry_capture pending
+        check_retry_capture delayed
+        check_retry_capture replay
+        check_retry_capture split
+        check_retry_capture changed
+        check_retry_capture shortened
+        check_retry_capture lost
+        check_retry_capture publish
+        check_retry_capture marker
+        check_retry_capture marker-write
+        check_retry_capture recover
+
         retained=no
         if jq -e '.evidence_summary.seen == 402 and
             [.records[] | select(.kind == "assistant") | .texts[]] ==

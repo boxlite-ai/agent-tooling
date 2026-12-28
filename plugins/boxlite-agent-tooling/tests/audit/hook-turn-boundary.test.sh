@@ -61,4 +61,17 @@ check_boundary 'the same digits as text' '.payload.content[0].text = "1234567890
 for flag in false 1 '"true"' null; do
   check_boundary "invalid hook flag $flag" "${meta}[0].provenance.hook = $flag"
 done
+
+# A transcript-only summary must never return the previous attempt while Stop
+# is waiting for this one. Commentary is still evidence for the full audit.
+# shellcheck source=../../.agents/lib/reply-summary.sh
+source "$plugin_root/.agents/lib/reply-summary.sh"
+cat "$fixture/prefix" > "$fixture/retry.jsonl"
+printf '%s\n' "$feedback" >> "$fixture/retry.jsonl"
+summary="$(reply_summary_last_text "$fixture/retry.jsonl" "$fixture")"
+check_eq "feedback alone cannot release the previous reply" "$summary" ""
+jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"commentary",
+  content:[{type:"output_text",text:"Still working."}]}}' >> "$fixture/retry.jsonl"
+summary="$(reply_summary_last_text "$fixture/retry.jsonl" "$fixture")"
+check_eq "commentary does not supply a missing final reply" "$summary" ""
 assert_result

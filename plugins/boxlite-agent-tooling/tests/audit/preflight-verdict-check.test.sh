@@ -179,9 +179,9 @@ final_id_of() {  # repo
     | ([$r[] | is_real_user] | rindex(true)) as $lastu
     | $r[(if $lastu == null then 0 else $lastu + 1 end):]
     | [.[] | select(is_assistant) | (
-        ([.. | objects | select((.type? // "" | tostring) | test("text")) | .text? // empty | strings] | join("\n")) as $typed
+        ([.. | objects | select((.type? // "" | tostring) | test("text")) | .text? // empty | strings] | join("")) as $typed
         | (if ($typed | length) > 0 then $typed
-           else ([.. | objects | .text? // empty | strings] | join("\n")) end)
+           else ([.. | objects | .text? // empty | strings] | join("")) end)
       ) | select(length > 0)]
     | join("\n\n")' "$1/transcript.jsonl" 2>/dev/null)" || text=""
   cksum_of "$text"
