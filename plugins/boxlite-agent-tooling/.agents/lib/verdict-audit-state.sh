@@ -1004,6 +1004,11 @@ verdict_audit_normalize_turn_snapshot() {  # max-allowed-bytes; snapshot JSON on
   '
 }
 
+verdict_audit_verified_path() {  # stable verdict, runner attempt ID
+  [[ "$2" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || return 1
+  printf '%s.audit-%s.verified-%s' "$1" "$2" "$2"
+}
+
 # Normalize exactly one verdict dossier only when it matches the published wire contract.
 # Every dossier names its request `generation` as a string.
 # `advisories` is optional on every verdict: non-blocking notes that never decide one.

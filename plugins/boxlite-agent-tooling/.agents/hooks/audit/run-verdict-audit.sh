@@ -3,7 +3,7 @@
 # INDEPENDENT auditor — the same cold-reader judgment Claude Code gets from its
 # verdict-auditor subagent — instead of degrading to self-audit.
 #
-#   bash .agents/hooks/audit/run-verdict-audit.sh <bookkeeping_path|-> <session_id> <generation> [session_scope]
+#   bash .agents/hooks/audit/run-verdict-audit.sh <bookkeeping_path|-> <session_id> <generation> [session_scope [native_retry_attempt]]
 #
 # Feeds boxlite-verdict-audit with the thin verdict-auditor launch adapter
 # as the system prompt to a model CLI with Read/Bash/Write tools, which audits the
@@ -11,7 +11,8 @@
 # mid-turn claims included) against the working tree and writes the
 # requested session-scoped dossier under .agents/state/. Succeeds only if it lands.
 # The source argument supplies bounded history only; the auditor discovers its own
-# transcript from parent context. Use - when no bookkeeping source is available.
+# transcript from parent context. Use - without a source, or with a native retry
+# attempt to supply the verified snapshot on stdin.
 #
 # Model resolution (same seam pattern as the triage classifier):
 #   1. VERDICT_AUDITOR_CMD — full override; invoked with the audit prompt on stdin;
@@ -34,12 +35,13 @@ set -uo pipefail
 
 bookkeeping_source="${1:-}"
 if [[ -z "$bookkeeping_source" || -z "${2:-}" || -z "${3:-}" ]]; then
-  echo "usage: run-verdict-audit.sh <bookkeeping_path|-> <session_id> <generation> [session_scope]" >&2
+  echo "usage: run-verdict-audit.sh <bookkeeping_path|-> <session_id> <generation> [session_scope [native_retry_attempt]]" >&2
   exit 2
 fi
 session_id="${2:-}"
 audit_generation="${3:-}"
 provided_session_scope="${4:-}"
+native_retry_attempt="${5:-}"
 audit_started_at="$(date +%s)"
 
 project_dir="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -450,6 +452,13 @@ stop_request_monitor() {
   fi
 }
 
+close_auditor_control() {
+  [[ "$auditor_control_started" == true ]] || return 0
+  auditor_control_started=false
+  CLAUDE_PROJECT_DIR="$project_dir" bash "$auditor_control" external-stop \
+    verdict-auditor "$audit_generation" "$session_scope" "$1" >/dev/null 2>&1
+}
+
 # Called indirectly by the EXIT trap installed in take_audit_lock().
 # shellcheck disable=SC2329
 cleanup_audit_lock() {
@@ -481,16 +490,9 @@ cleanup_audit_lock() {
     rm -f "$previous_dossier_snapshot_path" 2>/dev/null || true
     previous_dossier_snapshot_path=""
   fi
-  if [[ "$auditor_control_started" == true ]]; then
-    control_terminal="${audit_verdict:-unavailable}"
-    (( original_status == 0 )) || control_terminal=unavailable
-    if ! CLAUDE_PROJECT_DIR="$project_dir" bash "$auditor_control" external-stop \
-      verdict-auditor "$audit_generation" "$session_scope" "$control_terminal" \
-      >/dev/null 2>&1; then
-      control_cleanup_failed=true
-    fi
-    auditor_control_started=false
-  fi
+  local control_terminal="${audit_verdict:-unavailable}"
+  (( original_status == 0 )) || control_terminal=unavailable
+  close_auditor_control "$control_terminal" || control_cleanup_failed=true
   # A successful audit is not committed until the holder's clean-release handshake.
   # Keep request revocation observable through that wait; non-success exits do not
   # need the monitor and tear it down immediately.
@@ -502,7 +504,7 @@ cleanup_audit_lock() {
       remove_verified_publication
       rm -f "$audit_output_file" 2>/dev/null || true
       remove_owned_verdict
-      retire_matching_session_verdict
+      [[ -n "$retry_dossier_identity" ]] || retire_matching_session_verdict
       printf 'run-verdict-audit.sh: could not close auditor prompt state.\n' >&2
       trap - EXIT
       finish_audit_diagnostic 2
@@ -546,7 +548,7 @@ cleanup_audit_lock() {
     remove_verified_publication
     rm -f "$audit_output_file" 2>/dev/null || true
     remove_owned_verdict
-    retire_matching_session_verdict
+    [[ -n "$retry_dossier_identity" ]] || retire_matching_session_verdict
     printf 'run-verdict-audit.sh: could not close auditor prompt state.\n' >&2
     trap - EXIT
     finish_audit_diagnostic 2
@@ -683,7 +685,9 @@ retire_matching_session_verdict() {
 # A runner owns a matching generation only on an ordinary rejection while its exact
 # request is still current.
 remove_owned_verdict() {  # [while-current]
-  if [[ "${1:-}" == "while-current" ]] && audit_request_is_current; then
+  # A failed replacement owns its staging file only. The earlier decision
+  # shares the generation and remains authoritative until commit.
+  if [[ "${1:-}" == "while-current" && -z "$retry_dossier_identity" ]] && audit_request_is_current; then
     retire_matching_session_verdict
   fi
 }
@@ -831,20 +835,34 @@ snapshot_history() {
   chmod 700 "$history_snapshot_dir" 2>/dev/null || return 1
   history_snapshot_dir="$(cd "$history_snapshot_dir" && pwd -P)" || return 1
   history_snapshot_path="$history_snapshot_dir/history.json"
-  if [[ "$bookkeeping_source" == - ]]; then
+  if [[ -n "$native_retry_attempt" ]]; then
+    # Stop matched this exact capture. A concurrent Stop can replace the shared file.
+    [[ "$bookkeeping_source" == - && -n "$retry_dossier_json" ]] &&
+      jq -e --arg id "$native_retry_attempt" '.history_review.attempt_id == $id' \
+        <<<"$retry_dossier_json" >/dev/null || return 1
+    normalized_snapshot="$(perl -e '
+      alarm 2;
+      my $max = shift;
+      my $size = read(STDIN, my $body, $max + 1);
+      exit 1 unless $size && $size <= $max && index($body, "\0") < 0;
+      print $body;
+    ' "$transcript_turn_max_bytes" | verdict_audit_normalize_turn_snapshot "$transcript_turn_max_bytes")" || return 1
+    jq -e '.truncated == false and .native_range != null' <<<"$normalized_snapshot" >/dev/null || return 1
+  elif [[ "$bookkeeping_source" == - ]]; then
     verdict_audit_failed_turn_snapshot "$transcript_turn_max_bytes" \
       | verdict_audit_write_exclusive_regular "$history_snapshot_path"
     return $?
+  else
+    selected_snapshot="$(verdict_audit_read_regular_state \
+      "$bookkeeping_source" "$transcript_turn_max_bytes" json 2>/dev/null)" \
+      || selected_snapshot=""
+    selected_json=""
+    [[ "$selected_snapshot" == *$'\n'* ]] \
+      && selected_json="${selected_snapshot#*$'\n'}"
+    normalized_snapshot="$(printf '%s' "$selected_json" \
+      | verdict_audit_normalize_turn_snapshot \
+          "$transcript_turn_max_bytes" 2>/dev/null || true)"
   fi
-  selected_snapshot="$(verdict_audit_read_regular_state \
-    "$bookkeeping_source" "$transcript_turn_max_bytes" json 2>/dev/null)" \
-    || selected_snapshot=""
-  selected_json=""
-  [[ "$selected_snapshot" == *$'\n'* ]] \
-    && selected_json="${selected_snapshot#*$'\n'}"
-  normalized_snapshot="$(printf '%s' "$selected_json" \
-    | verdict_audit_normalize_turn_snapshot \
-        "$transcript_turn_max_bytes" 2>/dev/null || true)"
   if [[ -n "$normalized_snapshot" ]]; then
     normalized_bytes="$(LC_ALL=C printf '%s\n' "$normalized_snapshot" \
       | wc -c | tr -d ' ')"
@@ -909,17 +927,26 @@ snapshot_retry_dossier() {
   fi
 }
 
-retire_retry_dossier() {
-  [[ -n "$retry_dossier_identity" ]] || return 0
+retry_dossier_matches() {
   local snapshot normalized
   snapshot="$(verdict_audit_read_regular_state \
-    "$verdict_file" "$previous_dossier_max_bytes" json "$retry_dossier_identity" 2>/dev/null)" \
+    "$1" "$previous_dossier_max_bytes" json "$retry_dossier_identity" 2>/dev/null)" \
     || return 1
   normalized="$(printf '%s' "${snapshot#*$'\n'}" \
     | verdict_audit_normalize_dossier 2>/dev/null)" || return 1
-  [[ "$normalized" == "$retry_dossier_json" ]] || return 1
-  audit_request_is_current || return 1
-  verdict_audit_unlink_if_identity "$verdict_file" "$retry_dossier_identity"
+  [[ "$normalized" == "$retry_dossier_json" ]]
+}
+
+# A second exchange could displace a verdict that arrived after our checks.
+# Retire only our provisional inode and never overwrite a later publication.
+rollback_retry() {
+  if audit_request_is_current &&
+     verdict_audit_selected_identity_matches "$audit_verified_file" "$displaced_identity" &&
+     verdict_audit_unlink_if_identity "$verdict_file" "$audit_verified_identity" &&
+     audit_request_is_current &&
+     verdict_audit_selected_identity_matches "$audit_verified_file" "$displaced_identity"; then
+    verdict_audit_restore_no_clobber "$audit_verified_file" "$verdict_file" || true
+  fi
 }
 
 take_audit_lock() {
@@ -1421,13 +1448,19 @@ audit_json_is_valid=false
 [[ -n "$audit_json" ]] && audit_json_is_valid=true
 
 if [[ "$generation_matches" == true && "$audit_json_is_valid" == true ]]; then
-  if [[ "$reflection_pending" == true ]]; then
+  if [[ "$reflection_pending" == true && -z "$retry_dossier_identity" ]]; then
     audit_reflection_gate "$reflection_context" record "$audit_token" "$audit_json" >/dev/null || exit 1
     reflection_pending=false
   fi
+  # Finish fallible prompt cleanup before touching the prior failure or history.
+  if [[ -n "$retry_dossier_identity" ]] && ! close_auditor_control "$audit_verdict"; then
+    rm -f "$audit_output_file"
+    printf 'run-verdict-audit.sh: could not close auditor prompt state.\n' >&2
+    exit 2
+  fi
   # Promote bytes already parsed from the selected regular inode, never the auditor's
   # pathname. This closes both FIFO blocking and validate-then-rename replacement races.
-  audit_verified_file="${audit_output_file}.verified-${audit_token}"
+  audit_verified_file="$(verdict_audit_verified_path "$verdict_file" "$audit_token")" || exit 1
   if ! printf '%s\n' "$audit_json" \
       | verdict_audit_write_exclusive_regular "$audit_verified_file" 2>/dev/null; then
     rm -f "$audit_output_file" 2>/dev/null || true
@@ -1454,11 +1487,21 @@ if [[ "$generation_matches" == true && "$audit_json_is_valid" == true ]]; then
     fail_audit_publication "verified stage changed before publication"
   fi
   published_identity=""
-  if ! retire_retry_dossier; then
-    remove_verified_publication
-    fail_audit_publication "prior audit dossier changed before retry publication"
-  fi
-  if [[ -d "$verdict_file" ]] \
+  if [[ -n "$retry_dossier_identity" ]]; then
+    if ! retry_dossier_matches "$verdict_file" || ! audit_request_is_current ||
+       ! verdict_audit_exchange_exact "$audit_verified_file" "$verdict_file"; then
+      verdict_audit_unlink_if_identity "$audit_verified_file" "$audit_verified_identity" || true
+      fail_audit_publication "could not exchange the retained failure for its replacement"
+    fi
+    # A competing writer may have arrived between selection and exchange.
+    # Give that exact inode back if it displaced the selected failure.
+    displaced_identity="$(verdict_audit_path_identity "$audit_verified_file")" || displaced_identity=""
+    if [[ "$displaced_identity" != "$retry_dossier_identity" ]]; then
+      rollback_retry
+      fail_audit_publication "a competing verdict arrived during exchange"
+    fi
+    published_identity="$audit_verified_identity"
+  elif [[ -d "$verdict_file" ]] \
      || ! published_identity="$(verdict_audit_link_no_clobber_identity \
           "$audit_verified_file" "$verdict_file" 2>/dev/null)"; then
     rm -f "$audit_verified_file" 2>/dev/null || true
@@ -1477,15 +1520,24 @@ if [[ "$generation_matches" == true && "$audit_json_is_valid" == true ]]; then
      || "$published_json" != "$audit_json" ]] \
      || ! verdict_audit_selected_identity_matches \
           "$verdict_file" "$published_identity" 2>/dev/null; then
-    verdict_audit_unlink_if_identity \
-      "$verdict_file" "$published_identity" >/dev/null 2>&1 || true
-    rm -f "$audit_verified_file" 2>/dev/null || true
-    audit_verified_file=""
-    audit_verified_identity=""
+    if [[ -n "$retry_dossier_identity" ]]; then
+      rollback_retry
+    else
+      remove_verified_publication
+    fi
     fail_audit_publication "published dossier changed before acceptance"
   fi
   if ! audit_request_is_current; then
     cancel_audit 130 "the audit generation was revoked during publication"
+  fi
+  # Readers cannot consume the exchanged dossier while we hold the audit lease.
+  if [[ -n "$retry_dossier_identity" ]]; then
+    if ! retry_dossier_matches "$audit_verified_file" ||
+       ! audit_reflection_gate "$reflection_context" record "$audit_token" "$audit_json" >/dev/null; then
+      rollback_retry
+      fail_audit_publication "could not commit the replacement audit"
+    fi
+    reflection_pending=false
   fi
   # EXIT cleanup performs the final lease handshake. It prints success only after that
   # commit point; a late lease failure must never leave a contradictory success line.

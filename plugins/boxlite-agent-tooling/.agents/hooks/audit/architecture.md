@@ -171,8 +171,41 @@ The host can append records, but a shorter or rewritten transcript leaves the ev
 | Neither source has the retry, or claims exceed the budget | Evidence stays incomplete. An earlier judgment cannot release the retry. |
 
 If the [auditor](../../skills/boxlite-verdict-audit/references/transcripts.md#incomplete-bookkeeping) reports only `native_reply_pending`, a matching native append triggers one more audit of the same request.
-Stop verifies the captured bytes and turn boundary, including on a later Stop.
-The runner retains the FAIL until it validates a replacement.
+Stop verifies the original bytes and the end of the whole turn. If the transcript grows during that check, the next Stop checks the new end.
+
+Reply matching and the retry use the same bounded capture. Stop passes it on stdin with the prior attempt ID, so another Stop can replace the session file without changing the retry.
+
+### Publishing a replacement verdict
+
+The current failure blocks until history accepts the replacement.
+
+The runner takes the exclusive audit lock and the publication lock.
+Before inspecting a dossier, Stop takes the decision lock and tries to share the audit lock. Contention blocks that Stop.
+
+```mermaid
+sequenceDiagram
+    participant R as Runner
+    participant S as Concurrent Stop
+    participant H as History
+    R->>H: Start retry under exclusive lock
+    S->>R: Try shared lock
+    R-->>S: Busy, keep blocking
+    R->>R: Exchange staged verdict and retained failure
+    alt History accepts replacement
+        R->>H: Record verified verdict
+        R-->>S: Release lock, verdict available
+    else Runner dies before recording
+        S->>H: Check pending retry after lock release
+        S->>S: Recover matching failure from stage
+        S->>H: Record error, keep finding open
+    end
+```
+
+An execution error before exchange leaves the failure in place. If history rejects a decision, the runner removes only its provisional verdict.
+
+Rollback restores the displaced file without overwriting a newer verdict. The previous failure in history blocks Stop even while the stable path is empty.
+
+An interrupted retry can restore only the last matching failure. A competing result or unverifiable file blocks recovery.
 
 ### Bookkeeping snapshot selection
 
@@ -234,7 +267,7 @@ Every record is session-scoped: a Stop payload without a non-empty string `sessi
 | dossier | discard-revoked | Consumption loses to revocation/replacement. |
 | dossier | IN_PROGRESS-allow | Parent pauses/asks user; note deferred proof. |
 | dossier | FAIL-block | Unchanged text retains the FAIL unless the sole missing native reply arrives. |
-| audit | inflight-allow | Session runner active under a lease with deadline and start token; next turn end checks result. |
+| audit | inflight-allow | No dossier, no outstanding failure for this generation, and a live runner with a deadline and start token. The next Stop checks its result. |
 | race | stale-allow | Message already judged. |
 | harness | noise-allow | Only harness/API-error text. |
 | assertion | match-block | Whole-line completion/initial confirmation; audit without classifier. |

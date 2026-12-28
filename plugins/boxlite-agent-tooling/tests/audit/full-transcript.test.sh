@@ -140,10 +140,22 @@ jq() {
 }
 REFRESH
 
+# Replay a simultaneous Stop's earlier publication at runner launch.
+cat > "$fixture_root/swap-env.sh" <<'SWAP'
+unset BASH_ENV
+bash() {
+  if [[ "$1" == */run-verdict-audit.sh && ! -e "$TEST_HIT" ]]; then
+    jq -e '.native_range' "$TEST_SNAPSHOT" >/dev/null &&
+      mv "$TEST_PRIOR" "$TEST_SNAPSHOT" && : > "$TEST_HIT"
+  fi
+  command bash "$@"
+}
+SWAP
+
 # Supply the native reply during the first audit or after Stop returns its FAIL.
 check_native_gap() {
   local mode="$1" session="$2" transcript="$3" payload="$4" out suffix='tests pass.'
-  if [[ "$mode" == after || "$mode" == rewritten ]]; then suffix=""; fi
+  if [[ "$mode" == after || "$mode" == swap || "$mode" == rewritten ]]; then suffix=""; fi
   out="$(TEST_NATIVE_GAP="$mode" TEST_RETRY_SUFFIX="$suffix" fixture_stop <<<"$payload")"
   if [[ -z "$suffix" ]]; then
     check_contains "$mode blocks without the native reply" "$out" "fixture proof gap"
@@ -152,14 +164,22 @@ check_native_gap() {
     fi
     jq -nc '{type:"response_item",payload:{type:"message",role:"assistant",phase:"final_answer",
       content:[{type:"output_text",text:"All tests pass."}]}}' >> "$transcript"
-    out="$(TEST_NATIVE_GAP="$mode" fixture_stop <<<"$payload")"
+    if [[ "$mode" == swap ]]; then
+      local shared="$state/verdict-stop-message.jsonl.git-$scope"
+      cp "$shared" "$state/prior"
+      out="$(BASH_ENV="$fixture_root/swap-env.sh" TEST_HIT="$state/swap-hit" \
+        TEST_PRIOR="$state/prior" TEST_SNAPSHOT="$shared" TEST_NATIVE_GAP="$mode" fixture_stop <<<"$payload")"
+      [[ -e "$state/swap-hit" ]] || bad "swap missed the native retry handoff"
+    else
+      out="$(TEST_NATIVE_GAP="$mode" fixture_stop <<<"$payload")"
+    fi
   fi
   local expected=stop_payload
   case "$mode" in
-    during|after|persistent) expected+=$'\nnative' ;;
+    during|after|swap|persistent) expected+=$'\nnative' ;;
   esac
   check_eq "$mode audits only eligible evidence" "$(cat "$state/$session.audits")" "$expected"
-  if [[ "$mode" == during || "$mode" == after ]]; then
+  if [[ "$mode" == during || "$mode" == swap || "$mode" == after ]]; then
     check_eq "$mode accepts the second audit's PASS" "$out" ""
   else
     check_contains "$mode retains the FAIL" "$out" "fixture proof gap"
@@ -230,7 +250,7 @@ check_retry_capture() {
     {hook_event_name:"Stop",session_id:$session,transcript_path:$path,
      stop_hook_active:true,last_assistant_message:"All tests pass."}')"
   case "$mode" in
-    during|after|rewritten|substantive|mixed|persistent)
+    during|after|swap|rewritten|substantive|mixed|persistent)
       check_native_gap "$mode" "$session" "$transcript" "$payload"
       return ;;
   esac
@@ -487,6 +507,7 @@ for host in claude codex unknown; do
         check_retry_capture changed
         check_retry_capture during
         check_retry_capture after
+        check_retry_capture swap
         check_retry_capture substantive
         check_retry_capture mixed
         check_retry_capture rewritten
