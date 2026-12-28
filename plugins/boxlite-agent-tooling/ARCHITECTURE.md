@@ -20,6 +20,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 
 | Event | Script | Contract |
 | --- | --- | --- |
+| Fresh `SessionStart` or new OMP session | `.agents/hooks/session-research.sh` | Deliver the [research reminder](hooks/README.md#session-research-reminder) as model context without launching a search or blocking the session. |
 | `UserPromptSubmit` | `.agents/hooks/cancel-verdict-audit.sh` | Record PR review choices from chat or Codex questions. Revoke old authority. Unchanged audit work may finish as prior evidence. A human prompt ends ordinary-question deadlines. |
 | Question `PreToolUse`, Claude `MessageDisplay`, initial `Stop` | `.agents/hooks/question-research.sh` | Check the [five fields and source read](docs/timed-confirmations.md#research-before-asking). Verify three choices with pros, cons and one recommendation before tool use or at Stop for prose. Claude filters individual question lines. |
 | Claude `AskUserQuestion` after research and at `PostToolUse` | `.agents/hooks/pr-review-question.sh` | Bind the exact [local review question](docs/timed-confirmations.md#local-pr-review) only after research passes. Record one timely choice. A launcher card first ends its ordinary-question deadline. |
