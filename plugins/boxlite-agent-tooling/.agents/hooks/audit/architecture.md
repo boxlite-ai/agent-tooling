@@ -133,7 +133,8 @@ Prompt tests establish delivery, not model compliance or recall.
 - Verify parent/repository/turn, then review only the selected turn. Look up older records for identity, specific claims, or required retry checks.
 - File proof rechecks identity and the digests of used ranges. API proof rechecks complete ordered records and their content or immutable version.
 - Native snapshots with a user boundary supply exact byte ranges to the auditor. A consumed PASS attempts to persist the session's last index as a discovery hint.
-- Unresolved identity/completeness FAIL; native records use ≤64 KiB outputs without cumulative read cap, subject to deadline.
+- Confirmed identity failures block. Keep tracing unfinished claims until the runtime deadline.
+  Native records use ≤64 KiB outputs without a cumulative read cap.
 
 ### Final-turn bookkeeping reader
 

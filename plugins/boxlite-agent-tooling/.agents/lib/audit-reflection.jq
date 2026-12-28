@@ -16,6 +16,14 @@ def input_ok:
   and (.snapshot | type == "object" and length > 0 and (tojson | utf8bytelength <= 327680));
 # Advisories never decide a verdict, so a rewrite that changes only them is the same outcome.
 def outcome_decision: if (.evidence | type) == "object" then del(.evidence.advisories) else . end;
+# An incomplete review can still uncover a specific, proven defect.
+def verdict_findings_supported:
+  (.evidence.proof? // []) as $proof |
+  if any(.history_review.coverage.unread[]?; . == "transcript") or any($proof[]; .status == "blocked")
+  then all(.history_review.findings[]? | select(.id == "NEW");
+    .evidence as $evidence |
+    any($proof[]; .kind == "finding" and .status == "verified" and .evidence == $evidence))
+  else true end;
 def outcome_ok:
   (del(.history_review,.reflection_review,.deadline_review) | keys_are(["verdict","evidence"]))
   and (.verdict | IN("PASS","FAIL","ERROR","IN_PROGRESS","CANCELED","REFEREE"))
@@ -69,6 +77,8 @@ elif $operation == "record" then
   then error("attempt outcome changed")
   # The same decision records again; the first outcome stays (#339).
   elif .attempts[$index].outcome != null then .
+  elif .context.gate == "verdict" and ($request.outcome | verdict_findings_supported | not)
+  then error("Each NEW finding in an incomplete review needs verified finding proof with identical evidence. Continue checking or apply the deadline policy.")
   else
     if $request.outcome.deadline_review != null
       and (audit_deadline_qualified($request.outcome; .attempts[$index]) | not)

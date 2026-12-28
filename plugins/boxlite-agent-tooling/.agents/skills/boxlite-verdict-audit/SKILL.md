@@ -23,7 +23,7 @@ Require that declaration and treat `audit_started_at` as Unix seconds.
 
 - Apply [Deadline policy](../../prompts/audit/deadline-policy.md) on every route.
 - On “Deadline passed: record your verdict now.”, record immediately.
-- Before runtime deadline, unread material claims require FAIL.
+- Keep checking unfinished claims until expiry. Unfinished work alone never warrants FAIL.
 - With `history_path`, apply the supplied audit-reflection contract and required review fields.
 - Tree reads: ≤65536 bytes each, ≤1048576 bytes total. Name limits preventing proof;
   apply deadline policy to unfinished checks, never exceed limits.
@@ -88,12 +88,14 @@ Prose, plausibility, and inference are not proof.
 
 | Verdict | Rule |
 | --- | --- |
-| FAIL | Confirmed wrong claim/check, or unproven claim before runtime deadline |
+| FAIL | Confirmed error, unresolved finding, or missing proof established before expiry |
 | IN_PROGRESS | Parent pauses or asks the user; list remaining work |
 | PASS | Findings must be empty |
 
+- With transcript unread or proof blocked, each `NEW` needs verified `kind:"finding"`
+  proof with identical `evidence` (e.g. a log showing a test was skipped). Keep unverified claims blocked.
 - `advisories`: minor slips and checks left unfinished at the runtime deadline.
-- Proof that cannot run here may be `blocked`; disclose residual risk. Blocked proof may still PASS.
+- Disclose residual risk for `blocked` proof. It may still PASS.
 
 ### 6. Write dossier
 

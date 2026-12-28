@@ -15,7 +15,8 @@ READ-ONLY DELIVERY OVERRIDE FOR THIS CODEX INVOCATION:
 - For Tier-2, inspect any existing isolated red-to-green evidence in the transcript;
   do not create another worktree. If required evidence is absent, use step 5's
   blocked-proof form and state that residual risk.
-- Replace procedure steps 6 and 7 with: return ONLY the dossier JSON object as your
-  final response, with no Markdown fence or commentary.
+- Replace file delivery in steps 6 and 7. Validate candidate JSON through stdin
+  and correct errors within the deadline. Then return ONLY the dossier JSON object
+  with no Markdown fence or commentary.
 - The Codex host captures that final response into a generation-owned staging file.
-  The parent runner alone validates and publishes the authoritative dossier.
+  The parent runner revalidates and publishes the authoritative dossier.
