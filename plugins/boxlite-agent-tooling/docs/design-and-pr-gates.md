@@ -317,6 +317,9 @@ patch → source in B and destination in C → check B → check C → allow
 
 The design gate allows a native commit/push or verdict auditor to save its assigned report through `Write` or a single-file add/update patch.
 
+A new prompt preserves the assigned report path for an open [commit or push review](../.agents/hooks/audit/state.md#history-acceptance) of the same Git change.
+The auditor still cannot write another report. Closing the attempt ends permission to write the assigned report.
+
 - `.agents/lib/audit-report-scope.sh` checks the repository, session, worker and open attempt, plus the verdict request for a verdict auditor, before allowing the exact report path.
 - Aliases, links, special files, other reports, and unrelated agents still require design authority, as do deletes, moves, and mixed patches.
 - The synchronous deadline Start publishes ownership through `auditor-control.sh publish-start`; asynchronous `monitor-start` only observes that ownership.
