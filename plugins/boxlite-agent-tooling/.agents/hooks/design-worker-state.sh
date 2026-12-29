@@ -179,7 +179,45 @@ worker_transition() {
   jq -c '.status="consumed"' <<<"$pending" | verdict_audit_write_atomic "$path"
 }
 
+recover_redesign() {
+  local root="$1" path request live delivery reply origin other common
+  # shellcheck source=../lib/user-question.sh
+  source "$plugin_root/.agents/lib/user-question.sh" || return 1
+  # shellcheck source=../lib/timed-user-prompt.sh
+  source "$plugin_root/.agents/lib/timed-user-prompt.sh" || return 1
+  [[ -z "${CLAUDE_CODE_SESSION_ID:-}" && -n "${CODEX_THREAD_ID:-}" ]] || return 1
+  [[ ! -L "$root/.agents" && ! -L "$root/.agents/state" ]] || return 1
+  path="$root/.agents/state/design-decision-request.json"
+  request="$(timed_user_prompt_read "$path")" || return 1
+  delivery="$(python3 -IB "$plugin_root/.agents/lib/design-delivery.py" <<<"$request")" || return 1
+  origin="$(jq -er '.checkout | select(test("[[:cntrl:]]") | not)' <<<"$delivery")" || return 1
+  common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || return 1
+  other="$(git -C "$origin" rev-parse --path-format=absolute --git-common-dir)" || return 1
+  [[ -n "$common" && "$other" == "$common" ]] || return 1
+  reply="$(user_question reply "$plugin_root" "$delivery")" || return 1
+  jq -e --arg id "$(jq -r .id <<<"$request")" '
+    .prefix=="design-decision:" and .id==$id and (.answer | startswith("Redesign "))' \
+    <<<"$reply" >/dev/null || return 1
+  # Use the same serialized owner as live replies. Consumption checks the provider again.
+  live="$(worker_snapshot "$root")" || return 1
+  jq -e --argjson request "$request" --arg session "$CODEX_THREAD_ID" '
+    . as $live | $live.request.blocked and $live.request.verdict=="FAIL" and
+    ($request.spec.binding | .root==$live.root and .branch==$live.branch and .head==$live.head
+      and .session==$session and .url==$live.url and .content_sha256==$live.snapshot.content_sha256
+      and .history_hash==$live.request.history_hash and .fails==$live.request.fails
+      and .stop==$live.request.stop)' <<<"$live" >/dev/null || return 1
+  [[ "$(timed_user_prompt_read "$path")" == "$request" ]] || return 1
+  timed_user_prompt prompt-reply "$path" "$(jq -r .id <<<"$reply")" \
+    "$(jq -r .text <<<"$reply")" >/dev/null || return 1
+  printf 'design-doc: recovered the original Redesign. Retry the edit before posting.\n'
+}
+
 case "${1:-}" in
+  recover-redesign)
+    recover_redesign "$2" || {
+      _design_doc_error 'no matching delivery for this open request and current design'
+      exit 2
+    } ;;
   execution)
     directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 2
     head -c 65536 | verdict_audit_write_atomic "$directory/agent-tooling-design-worker-execution.json" ;;

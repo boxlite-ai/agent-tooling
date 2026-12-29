@@ -108,6 +108,24 @@ The PR review gate rechecks the target before consuming the request. It allows o
 
 Git retry matches the session, epoch, branch, head, and latest failure. A recorded **Stop** keeps Git blocked. Silence never approves.
 
+### Recovering a missed Redesign
+
+The Codex TUI can submit a Redesign in checkout A for a question in worktree B. If delivery stopped before B recorded the answer, run the following command in B in the same session.
+
+```sh
+bash "$plugin_root/scripts/design-doc.sh" recover-redesign
+```
+
+The command accepts no answer or file path. It reads the original submission and completed delivery from the account's default Codex store. It checks the full request ID, session, clone, issuing checkout, branch, commit, document and audit history.
+
+- **Recorded** — Retry the edit before posting. The gate consumes the decision once and requires a new design, ordinary audit and advice.
+- **Unavailable** — Keep the draft unposted. A missing or conflicting record, changed design or unsupported host grants nothing.
+- **Already accepted** — Retry the edit. A second recovery cannot replace a recorded answer.
+
+Recovery requires the Codex TUI's attributed user text, client message and private input history on a trusted Unix account. The reader inspects at most 50,000 directory entries, 256 MiB per file and 4 MiB per record. It rejects links, shared writers and incomplete records.
+
+The local account owns these files. Recovery cannot establish authorship after same-account tampering. Claude Code, Windows and custom Codex homes retain the live reply path.
+
 ### Local PR review
 
 Review the diff and PR description. The agent asks once whether to proceed.
