@@ -12,6 +12,8 @@ OLD_SHA=1111111111111111111111111111111111111111
 BASE_REPO=boxlite-ai/agent-tooling
 # shellcheck source=../lib/assert.sh
 source "$PLUGIN_ROOT/tests/lib/assert.sh"
+# shellcheck source=../../.agents/lib/reply-summary.sh
+source "$PLUGIN_ROOT/.agents/lib/reply-summary.sh"
 rc=0
 
 cat > "$TEST_DIR/gh" <<'STUB'
@@ -192,10 +194,31 @@ prompt_has_live_sha() {
     (.[0].body.body | contains($old) | not)' "$TEST_DIR/calls" >/dev/null
 }
 
+published_prompt() {
+  jq -ser '[.[] | select(.method == "POST" and (.endpoint | endswith("/comments"))) |
+    .body.body] | select(length == 1) | first | select(length > 0)' "$TEST_DIR/calls"
+}
+
+short_review_prompt() {
+  local body words
+  body="$(published_prompt)" || return 1
+  words="$(reply_summary_word_count "${body#*$'\n'}")" || return 1
+  (( words <= 55 )) && [[ "$body" != *'## TL;DR'* && "$body" == *'@author'* &&
+    "$body" == *'How it works'* && "$body" == *'required visuals'* &&
+    "$body" == *$'```text\n/reviewed '"$HEAD_SHA"$'\n```'* ]]
+}
+
+no_reply_requested() {
+  local body
+  body="$(published_prompt)" || return 1
+  [[ "$body" != *'/reviewed '* && "$body" != *'How it works'* ]]
+}
+
 reset_case
 run_gate
 report "an external fork without acknowledgment stays pending" pending
 report "instructions name the live SHA instead of the event SHA" prompt_has_live_sha
+report "pending comment fits 55 words and isolates the exact reply" short_review_prompt
 report "an unacknowledged fork PR is converted to draft" drafted
 report "the gate writes only PR comments, statuses, and draft state" only_pr_metadata_writes
 pending_before_draft() {
@@ -229,6 +252,7 @@ edit_json "$TEST_DIR/pr.json" '.draft = true'
 acknowledge
 run_gate
 report "acknowledgment preserves a draft until its author marks ready" acknowledged_without_draft_write
+report "acknowledgment ends the request for a reply" no_reply_requested
 
 reset_case
 run_gate STUB_ERROR_ENDPOINT=graphql
@@ -345,6 +369,7 @@ bot_author_prompt() {
   pending && jq -se 'any(.[]; (.body.body // "") | contains("requires a human PR author"))' "$TEST_DIR/calls" >/dev/null
 }
 report "author-only instructions do not invite a bot to acknowledge" bot_author_prompt
+report "a bot without delegation gets no reply command" no_reply_requested
 
 member_comment() {
   reset_case
@@ -353,6 +378,11 @@ member_comment() {
 }
 with_org() { run_gate PR_REVIEW_ALLOWED_ORG=boxlite-ai "$@"; }
 with_app() { with_org PR_REVIEW_MEMBERS_TOKEN=test-members "$@"; }
+
+reset_case
+edit_json "$TEST_DIR/pr.json" '.user = {id:49,type:"Bot",login:"dependabot[bot]"}'
+with_org
+report "eligible members get a live reply command on a bot PR" prompt_has_live_sha
 
 member_comment
 run_gate
@@ -406,6 +436,28 @@ printf '[{"id":50,"type":"User"}]\n[{"id":43,"type":"User"}]\n' > "$TEST_DIR/mem
 with_app
 report "a private member is recognized by numeric ID on a later membership page" acknowledged
 
+bot_member_case() {
+  member_comment
+  edit_json "$TEST_DIR/pr.json" '.user = {id:49,type:"Bot",login:"dependabot[bot]"}'
+  printf '[{"id":43,"type":"User"}]\n' > "$TEST_DIR/members.json"
+}
+
+for response in '[]' '{}'; do
+  for lookup in members members-next; do
+    bot_member_case
+    printf '%s\n' "$response" > "$TEST_DIR/$lookup.json"
+    with_app
+    report "no bot reply when $lookup returns $response" no_reply_requested
+  done
+done
+bot_member_case
+with_app STUB_ERROR_ENDPOINT=/members
+report "no bot reply on membership API failure" no_reply_requested
+bot_member_case
+printf '[]\n' > "$TEST_DIR/comments-1.json"
+with_app
+report "a verified member list keeps the bot reply available" prompt_has_live_sha
+
 for response in '[]' '[{"id":"43","type":"User"}]' '[{"id":43,"type":"User"}]\n{}'; do
   member_comment
   printf '[{"id":43,"type":"User"}]\n' > "$TEST_DIR/members.json"
@@ -417,6 +469,10 @@ done
 member_comment
 with_app STUB_ERROR_ENDPOINT=/members
 report "missing membership evidence cannot fall back to MEMBER in App mode" pending
+author_fallback_prompt() {
+  prompt_has_live_sha && [[ "$(published_prompt)" == *'@author only.'* ]]
+}
+report "only the human author gets the reply on membership failure" author_fallback_prompt
 reset_case
 acknowledge
 with_app STUB_ERROR_ENDPOINT=/members
@@ -466,6 +522,10 @@ jq -n --arg sha "$HEAD_SHA" '[{number:8,state:"open",head:{sha:$sha}}]' > "$TEST
 run_gate
 report "another open PR sharing the head cannot inherit this acknowledgment" pending
 report "an acknowledgment blocked by a shared head keeps the PR in draft" drafted
+shared_head_prompt() {
+  no_reply_requested && [[ "$(published_prompt)" == *'distinct commit'* ]]
+}
+report "a shared head requests a distinct commit instead of a reply" shared_head_prompt
 
 reset_case
 acknowledge
@@ -588,6 +648,7 @@ cp "$SCRIPT" "$fixture_plugin/scripts/"
 cp "$PLUGIN_ROOT/.agents/lib/"{pr-author-review,subagent,user-question,hook-host,reply-summary,concise-writing,github-writing}.sh \
   "$PLUGIN_ROOT/.agents/lib/reply-summary.pl" "$fixture_plugin/.agents/lib/"
 SCRIPT="$fixture_plugin/scripts/pr-author-review.sh"
+cp "$PLUGIN_ROOT/.agents/prompts/pr/"*.md "$fixture_plugin/.agents/prompts/pr/"
 cat > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md" <<'PROMPT'
 ---
 name: fixture
@@ -596,15 +657,17 @@ name: fixture
 
 Review the current diff.
 
-Fixture at {{sha}}: {{result}} {{eligibility}}
-{{review_question}}
+Fixture. {{result}} {{eligibility}}
+
+{{reply}}
 PROMPT
 printf 'First review question\n' > "$fixture_plugin/.agents/prompts/pr/pr-review-question.md"
 prompt_contains_fixture() {
   pending && jq -se --arg sha "$HEAD_SHA" --arg question "$expected_question" '
     any(.[]; .method == "POST" and (.endpoint | endswith("/comments")) and
-      (.body.body | contains("Fixture at " + $sha)) and
-      (.body.body | contains("Only @author can acknowledge this PR.")) and
+      (.body.body | contains("Fixture.")) and
+      (.body.body | contains("/reviewed " + $sha)) and
+      (.body.body | contains("@author only.")) and
       (.body.body | contains($question)) and
       (.body.body | contains("name: fixture") | not))' "$TEST_DIR/calls" >/dev/null
 }
@@ -619,7 +682,7 @@ reset_case
 run_gate
 report "next author review reloads the shared question as literal text" prompt_contains_fixture
 
-for prompt_name in pr/pr-author-review pr/pr-review-question; do
+for prompt_name in pr/pr-author-review pr/pr-review-question pr/pr-author-review-reply; do
   prompt_file="$fixture_plugin/.agents/prompts/$prompt_name.md"
   cp "$prompt_file" "$TEST_DIR/prompt-backup"
   for invalid in missing empty unresolved; do
@@ -629,9 +692,9 @@ for prompt_name in pr/pr-author-review pr/pr-review-question; do
       unresolved) printf '{{missing_value}}\n' > "$prompt_file" ;;
     esac
     reset_case
-    acknowledge
+    [[ "$prompt_name" == pr/pr-author-review-reply ]] || acknowledge
     run_gate
-    report "$invalid $prompt_name prevents acknowledgment success" failed_closed
+    report "$invalid $prompt_name blocks publication" failed_closed
   done
   cp "$TEST_DIR/prompt-backup" "$prompt_file"
 done
@@ -640,11 +703,23 @@ printf 'Review the current diff.\n' > "$fixture_plugin/.agents/prompts/pr/pr-aut
 reset_case
 acknowledge
 run_gate
+report "short bot comments can omit summary headings" acknowledged
+
+printf 'Review this commit.\n\n%.0s' {1..27} > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md"
+reset_case
+acknowledge
+run_gate
 no_invalid_prompt() {
   failed_closed && jq -se 'all(.[]; .method == "GET" or
     (.endpoint | contains("/comments") | not))' "$TEST_DIR/calls" >/dev/null
 }
-report "a generated comment without TL;DR cannot be published" no_invalid_prompt
+report "81 words without a summary cannot be published" no_invalid_prompt
+
+printf 'One. Two. Three. Four.\n' > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md"
+reset_case
+acknowledge
+run_gate
+report "short bot comments still enforce paragraph limits" no_invalid_prompt
 
 printf '## TL;DR\n\nPer our private conversation, PRIVATE_CANARY.\n' > "$fixture_plugin/.agents/prompts/pr/pr-author-review.md"
 reset_case

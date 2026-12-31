@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Author review acknowledgment. Source-only; pr_author_review_run is the facade.
-# Requires jq, concise_writing_check_summary, github_writing_check_privacy,
+# Requires jq, github_writing_check_body,
 # user_question and authenticated gh.
 # Comments are the record; commit statuses enforce the record on the base repository.
 
@@ -167,20 +167,23 @@ _pr_review_exclusive_head() { # repository, PR number, SHA; 0 unique, 1 shared, 
   _pr_review_error "too many pull requests associated with $1@$3"
 }
 
-_pr_review_prompt() { # repository, PR number, SHA, PR state, existing prompt, result, tooling root
-  local body previous id review_question eligibility
+_pr_review_prompt() { # repository, PR number, reply SHA or empty, PR state, existing prompt, result, tooling root
+  local body previous id review_question eligibility reply=""
   eligibility="$(jq -r '
     if .author_type == "Bot" then
-      if .org == "" then "This repository requires a human PR author to acknowledge the diff."
-      else "A human member of \(.org) can acknowledge this bot-authored PR." end
-    elif .org == "" then "Only @\(.author) can acknowledge this PR."
-    else "@\(.author) or a human member of \(.org) can acknowledge this PR." end
+      if .org == "" then "This check requires a human PR author."
+      else "Any human member of \(.org)." end
+    elif .org == "" then "@\(.author) only."
+    else "@\(.author) or a human member of \(.org)." end
   ' <<<"$4")" || return 2
   review_question="$(user_question render "$7" pr/pr-review-question)" || return 2
+  if [[ -n "$3" ]] && jq -e '.author_type == "User" or .org != ""' <<<"$4" >/dev/null; then
+    reply="$(user_question render "$7" pr/pr-author-review-reply \
+      "review_question=$review_question" "sha=$3")" || return 2
+  fi
   body="$(user_question render "$7" pr/pr-author-review \
-    "result=$6" "eligibility=$eligibility" "sha=$3" "review_question=$review_question")" || return 2
-  github_writing_check_privacy "$body" >&2 || return 2
-  concise_writing_check_summary "$body" >&2 || return 2
+    "result=$6" "eligibility=$eligibility" "reply=$reply")" || return 2
+  github_writing_check_body "$body" comment >&2 || return 2
   # The comment identity is protocol metadata, independent of editable wording.
   body="$(printf '%s\n%s' '<!-- boxlite-agent-tooling:author-review -->' "$body")"
   previous="$(jq -r '.body // ""' <<<"$5")" || return 2
@@ -197,7 +200,7 @@ _pr_review_prompt() { # repository, PR number, SHA, PR state, existing prompt, r
 
 pr_author_review_run() { # trusted GitHub event file, tooling root
   local identity kind repo number state latest sha org members comments ack notice live
-  local attempt verdict result unique_rc
+  local attempt verdict result unique_rc reply_sha prompt_state
   [[ -n "$1" && -f "$1" && -r "$1" ]] || {
     _pr_review_error "cannot read event file ${1:-<none>}"; return 2;
   }
@@ -234,7 +237,8 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
     ack="$(jq -c .ack <<<"$comments")"
     notice="$(jq -c .notice <<<"$comments")"
     verdict=pending
-    result="Awaiting acknowledgment of this commit."
+    result="Review pending."
+    reply_sha="$sha"
     if [[ "$ack" != null ]]; then
       live="$(_pr_review_gh api "repos/$repo/issues/comments/$(jq -r .id <<<"$ack")")" || {
         _pr_review_error "could not recheck acknowledgment for $repo#$number"; return 2;
@@ -246,11 +250,12 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
         _pr_review_error "invalid acknowledgment for $repo#$number"; return 2;
       }
       if [[ "$live" == "$ack" ]]; then
+        reply_sha=""
         _pr_review_exclusive_head "$repo" "$number" "$sha"
         unique_rc=$?
         case "$unique_rc" in
-          0) verdict=success; result="Review of this commit was acknowledged." ;;
-          1) result="Another open PR shares this commit. Push a distinct commit before acknowledging it." ;;
+          0) verdict=success; result="Review acknowledged." ;;
+          1) result="Another PR shares this commit. Push a distinct commit." ;;
           *) _pr_review_error "could not verify PRs sharing $repo@$sha"; return 2 ;;
         esac
       fi
@@ -264,7 +269,12 @@ pr_author_review_run() { # trusted GitHub event file, tooling root
         _pr_review_error "could not convert $repo#$number to draft"; return 2;
       }
     fi
-    _pr_review_prompt "$repo" "$number" "$sha" "$state" "$notice" "$result" "$2" || {
+    # An empty list disables delegation, including on a failed membership recheck.
+    prompt_state="$state"
+    if [[ -n "$org" && "$members" == '[]' ]]; then
+      prompt_state="$(jq -c '.org = ""' <<<"$state")" || return 2
+    fi
+    _pr_review_prompt "$repo" "$number" "$reply_sha" "$prompt_state" "$notice" "$result" "$2" || {
       _pr_review_error "could not update review instructions for $repo#$number"; return 2;
     }
     if [[ "$verdict" == success ]]; then

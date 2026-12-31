@@ -25,7 +25,8 @@ The hooks below check syntax and limits, not whether a form answers the reader's
 
 Only peer/higher headings end summaries; nested headings cannot reset them; denials reference `boxlite-writing` without consuming acknowledgment.
 
-- Privacy also checks rendered author-review bot comments. The [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation) posts automatically, and only privacy-scanned text linking pushed code.
+- [Author-review comments](design-and-pr-gates.md#author-review-acknowledgment) use the same privacy, structure and short-comment rules before posting or editing.
+- The [ledger issue filer](design-and-pr-gates.md#commit-and-push-forced-continuation) posts automatically, and only privacy-scanned text linking pushed code.
 - Credentials and permissions are unchanged.
 - Table-delimiter parsing stays linear, preserving Unicode whitespace, colons, escaped pipes, and matching cell counts; `tests/lib/reply-summary.test.sh` covers correctness/performance.
 
