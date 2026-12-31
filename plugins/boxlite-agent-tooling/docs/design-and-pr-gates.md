@@ -584,7 +584,9 @@ Publish each layer through guarded commands, then `gh stack link` verified PR UR
 
 Trusted base/default-branch `.github/workflows/author-review.yml` invokes `scripts/pr-author-review.sh` → `.agents/lib/pr-author-review.sh` → `pr_author_review_run` independently of local hooks.
 
-The bot keeps the [review question](../.agents/prompts/pr/pr-review-question.md) and exact command in one comment while it awaits an eligible human.
+The bot addresses the eligible reviewer in one sentence and shows the [exact command](../.agents/prompts/pr/pr-author-review-reply.md).
+The [How it works question](../.agents/prompts/pr/pr-review-question.md) stays in local review.
+
 Review the diff and description, including drafts. Recheck the description after edits.
 
 For example, two PRs can initially show the same command. The bot checks for a shared commit only after verifying a reply.

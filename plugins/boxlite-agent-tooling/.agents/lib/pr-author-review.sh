@@ -168,21 +168,20 @@ _pr_review_exclusive_head() { # repository, PR number, SHA; 0 unique, 1 shared, 
 }
 
 _pr_review_prompt() { # repository, PR number, reply SHA or empty, PR state, existing prompt, result, tooling root
-  local body previous id review_question eligibility reply=""
-  eligibility="$(jq -r '
+  local body previous id reviewer
+  reviewer="$(jq -r --arg reply_sha "$3" '
     if .author_type == "Bot" then
-      if .org == "" then "This check requires a human PR author."
-      else "Any human member of \(.org)." end
-    elif .org == "" then "@\(.author) only."
-    else "@\(.author) or a human member of \(.org)." end
+      if .org == "" then "" else "Any human member of \(.org)" end
+    elif .org != "" then "@\(.author) or a human member of \(.org)"
+    elif $reply_sha == "" then "@\(.author) only"
+    else "@\(.author)" end
   ' <<<"$4")" || return 2
-  review_question="$(user_question render "$7" pr/pr-review-question)" || return 2
-  if [[ -n "$3" ]] && jq -e '.author_type == "User" or .org != ""' <<<"$4" >/dev/null; then
-    reply="$(user_question render "$7" pr/pr-author-review-reply \
-      "review_question=$review_question" "sha=$3")" || return 2
+  if [[ -n "$3" && -n "$reviewer" ]]; then
+    body="$(user_question render "$7" pr/pr-author-review-reply "reviewer=$reviewer" "sha=$3")" || return 2
+  else
+    body="$(user_question render "$7" pr/pr-author-review \
+      "result=$6" "eligibility=${reviewer:-This check requires a human PR author}")" || return 2
   fi
-  body="$(user_question render "$7" pr/pr-author-review \
-    "result=$6" "eligibility=$eligibility" "reply=$reply")" || return 2
   github_writing_check_body "$body" comment >&2 || return 2
   # The comment identity is protocol metadata, independent of editable wording.
   body="$(printf '%s\n%s' '<!-- boxlite-agent-tooling:author-review -->' "$body")"

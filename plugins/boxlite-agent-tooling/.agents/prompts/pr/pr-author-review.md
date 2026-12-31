@@ -1,9 +1,7 @@
 ---
 name: pr-author-review
 used-by: .agents/lib/pr-author-review.sh
-placeholders: result, eligibility, reply
-description: GitHub author-review comment for the current PR head.
+placeholders: result, eligibility
+description: GitHub author-review result when no reply is requested.
 ---
-**{{result}}** {{eligibility}}
-
-{{reply}}
+**{{result}}** {{eligibility}}.
