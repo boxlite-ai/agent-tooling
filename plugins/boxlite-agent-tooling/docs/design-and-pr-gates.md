@@ -283,7 +283,19 @@ It is never a PASS; the findings go to a ledger instead of a question.
 
 ### Design conformance
 
-Commit/push criteria compare the diff with authenticated `design-doc.sh show` output; they do not repeat design auditing.
+The [commit and push auditor](../.agents/prompts/audit/commit-push-criteria.md#contract) must verify an exact match between the registered design and the final staged or outgoing tree.
+It reads the design through `design-doc.sh show`, checks every requirement and chosen approach, and traces changes back to scope.
+
+For example, if the design specifies three attempts, a staged limit of four fails even when an unstaged edit restores three.
+
+| Comparison | Required verdict |
+| --- | --- |
+| All requirements and decisions match, with no extra scope | Continue the other checks. Details the design leaves open are unrestricted by this check. |
+| Missing requirement, different decision or extra scope | FAIL with the design clause and implementation evidence. |
+| Design unreadable or comparison incomplete, even at the deadline | FAIL with the missing proof. |
+
+Both failures require `critical` severity in the report and review history, preventing [automatic continuation](#commit-and-push-forced-continuation).
+The auditor judges conformance. The gate validates the report and its Git bindings.
 
 - Linear/Notion reads need no browser login; `show [repo-root]` supports writable scratch with authoritative target binding.
 - Substantive project documentation remains required for every PR; reviewers assess quality, and the design gate does not inspect documentation diffs.

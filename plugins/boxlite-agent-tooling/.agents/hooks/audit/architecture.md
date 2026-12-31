@@ -47,8 +47,9 @@ Shared policy: `.agents/prompts/audit/deadline-policy.md`; advisor stays advice-
 
 | Runtime state | Result |
 | --- | --- |
+| Deadline, [Git design comparison](../../../docs/design-and-pr-gates.md#design-conformance) incomplete | Critical finding and FAIL. |
 | Deadline, confirmed blockers | FAIL. |
-| Deadline, no confirmed blockers | Valid PASS, even with zero checks; unfinished work becomes explicit advisories. |
+| Deadline, no blockers | PASS with advisories for unfinished checks. Only reviews without a mandatory design comparison can pass with zero checks. |
 | Missing report, cancellation, crash, hard kill | Execution error; no automatic PASS. |
 | Headless verdict runner's own deadline | Execution error; Stop ends the reply with a human-only "not independently verified" notice unless a FAIL, open finding, parked FAIL or truncated snapshot holds it. |
 | Past deadline | Stop investigating; record and clean up owned tasks; block one record-less stop. |
