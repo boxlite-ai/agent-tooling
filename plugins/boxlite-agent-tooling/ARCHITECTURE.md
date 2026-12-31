@@ -71,6 +71,8 @@ The hook skips multiline paths because shell command substitution can strip a tr
 ### Commit/push attempts
 
 Both [Git review routes](.agents/hooks/audit/architecture.md#commitpush-attempts) apply the [shared criteria](.agents/prompts/audit/commit-push-criteria.md#investigate) to the staged or outgoing changes.
+The auditor must verify [exact design conformance](docs/design-and-pr-gates.md#design-conformance) before it can pass the implementation.
+
 Reviewers reject one-off investigations and comparison files. A screenshot used by a regression test can stay, while a PR comparison belongs outside the checkout.
 
 PreToolUse reads `tool_input.command` or `tool_input.cmd` and checks the first matching Git operation in the current worktree.

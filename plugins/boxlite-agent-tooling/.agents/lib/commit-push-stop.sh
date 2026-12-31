@@ -6,7 +6,7 @@
 
 # A native dossier auditor's record step.
 audit_attempt_stop_record() {  # attempt id, dossier path
-  printf 'Write the dossier for attempt %s to %s. At the runtime deadline: confirmed blockers FAIL; otherwise PASS, with each unchecked check and its reason in advisories.' "$1" "$2"
+  printf 'Write the dossier for attempt %s to %s. At expiry, FAIL on any blocker in the supplied deadline policy, otherwise PASS. Explain other incomplete checks in advisories.' "$1" "$2"
 }
 
 # Print a block reason to keep the auditor running, or nothing to let it stop.

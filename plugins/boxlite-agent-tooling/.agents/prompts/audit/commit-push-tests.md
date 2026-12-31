@@ -1,17 +1,17 @@
 ---
 name: commit-push-tests
 used-by: .agents/prompts/audit/commit-push-criteria.md
-description: Bind executions and source.
 ---
 
-# Test evidence
+# Review evidence
 
-Use host receipts, complete native records, or safe reruns; Bash suites count.
+Use host receipts, complete native records or safe reruns. Bash suites count.
 
-- Check command/subject/design bindings first.
+- Bind command, subject and design first. Check prior research.
+- Trace design decisions and requirements to staged/pushed trees, changes back to scope. Cite omissions, deviations, extras or missing proof.
 - Inventory evidence; probe sandbox.
-- Denials need authentic records, not claimed failures; preserve lifecycle checks/permissions.
-- Missing proof: `high: unchecked` FAIL before deadline; then apply deadline-policy.md.
+- Verify denial records. Preserve lifecycle checks and permissions.
+- Missing test proof: `high: unchecked` FAIL until deadline-policy.md applies.
 
 ## Bind execution
 
@@ -28,9 +28,9 @@ Use task hints and `../../skills/boxlite-verdict-audit/references/transcripts.md
 - Verify file identity and range hashes or ordered API IDs and content. Recheck before delivery.
 - Without verified parent linkage, use receipts or safe reruns.
 
-## Choose proof by contract
+## Proof by contract
 
-Follow repository rules per claim.
+Apply repo rules per claim.
 
 - Fixes to existing behavior, including new APIs/wrappers: isolated detached baseline, every production change removed, regression tests retained.
 - Observe defect assertions fail; restore complete fix/pass.

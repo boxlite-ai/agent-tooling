@@ -174,6 +174,8 @@ late="$(stop false)"
 check_eq "a first late stop without a dossier blocks" "$(jq -r .decision <<<"$late")" "block"
 check_eq "the late block says record now" \
   "$(jq -r '.reason | startswith("Deadline passed: record your verdict now.")' <<<"$late")" "true"
+check_eq "the late reminder keeps all deadline policy blockers" \
+  "$(jq -r '.reason | contains("FAIL on any blocker in the supplied deadline policy")' <<<"$late")" true
 stop true >/dev/null
 check_eq "a resumed late stop without a dossier records ERROR" "$(attempts | sed 's/.*://')" "ERROR"
 
@@ -189,7 +191,7 @@ for host in claude codex; do
   echo "SubagentStop preserves unchecked lifecycle decisions ($host)"
   prefix='high: unchecked:'
   findings="$(jq -nc --arg prefix "$prefix" \
-    '[$prefix + " design doc not read. Evidence: required read absent. Pass if: read the bound design."]')"
+    '[$prefix + " tests not verified. Evidence: receipts unread. Pass if: verify the test runs."]')"
   use_session "attempt-$host-${prefix%%:*}-early"
   stage_change
   preflight >/dev/null
