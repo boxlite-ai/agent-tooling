@@ -82,9 +82,9 @@ record_agent_block() {  # reason
 listed() { jq -r --arg key "$1" '.[$key][] | "- " + .' <<<"$request"; }
 session="$(jq -r '.session_id // "" | strings' <<<"$payload")" || session=''
 
-# A stopped loop waits for a typed choice. Apply the recorded choice once.
+# A stopped loop waits for a human choice. Apply the recorded choice once.
 design_decision() {
-  local root decisions spec decision choice reason reply_format id
+  local root decisions spec decision choice reason reply_format id previous='' recovered
   # shellcheck source=../lib/timed-user-prompt.sh
   source "$plugin_root/.agents/lib/timed-user-prompt.sh" || deny 'design decision unavailable'
   root="$(jq -r .repo_root <<<"$request")"
@@ -97,7 +97,17 @@ design_decision() {
         prefix:"design-decision:", fallback:"keep-blocked"}' <<<"$request")"; then
     deny 'design decision unavailable'
   fi
+  if [[ -f "$decisions" && -n "$session" && "$session" == "${CODEX_THREAD_ID:-}" &&
+        "$(hook_host_kind)" == codex && -z "${CLAUDE_CODE_SESSION_ID:-}" ]]; then
+    previous="$(timed_user_prompt_read "$decisions" | jq -er .id)" || previous=''
+  fi
   decision="$(timed_user_prompt request "$decisions" "$spec" 2>&1)" || deny "$decision"
+  # Only retry a previously issued request. The transaction reads its own evidence.
+  if [[ -n "$previous" ]] && jq -e --arg id "$previous" \
+      '.id==$id and (.status=="pending" or .status=="expired")' <<<"$decision" >/dev/null &&
+      recovered="$(design_doc_transaction "$root" desktop-redesign "$root" "$previous" </dev/null)"; then
+    decision="$recovered"
+  fi
   case "$(jq -r .status <<<"$decision")" in
     accepted)
       if ! choice="$(user_question design-choice "$plugin_root" "$decision")" \

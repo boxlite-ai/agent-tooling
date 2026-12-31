@@ -108,6 +108,37 @@ The PR review gate rechecks the target before consuming the request. It allows o
 
 Git retry matches the session, epoch, branch, head, and latest failure. A recorded **Stop** keeps Git blocked. Silence never approves.
 
+### Missed Desktop Redesign
+
+Retry the blocked edit in the original checkout and thread before changing the design. A pending or expired request can recover a missed **Redesign**.
+
+For example, selecting Redesign and then typing the same directive counts once. The old draft stays blocked.
+
+```text
+Edit retry → existing request → original Desktop input + completed user message
+           → recheck revision under the design lock → consume once → require a fresh draft
+```
+
+Desktop 0.180.0-alpha.5.1 on macOS records the following evidence in the local session.
+
+| Evidence | Required match |
+| --- | --- |
+| Original turn | Account-scoped user thread, matching checkout, root turn from the composer or remote iOS |
+| User delivery | Original user text and the adjacent completed user message agree on thread, turn and text within one second of creation |
+| Typed choice | First user input with a client ID and one complete Redesign directive |
+| Selected choice | Same-turn asynchronous question, call ID, index, title and exact option, with no composer client ID |
+
+The reader accepts no caller-supplied answer or path.
+
+- It reads only the account’s default `~/.codex/sessions` store.
+- The scan stops at 50,000 directory entries, 256 MiB per file and 4 MiB per record.
+- Files and directories must belong to the account and disallow group and other writes.
+
+Missing, ambiguous, rolled back, linked or changing evidence leaves the edit blocked. Other decisions require live delivery.
+The local account must be trusted because someone who can rewrite its records can also change the evidence.
+
+Review [hook trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks) if submissions keep failing.
+
 ### Local PR review
 
 Review the diff and PR description. The agent asks once whether to proceed.
