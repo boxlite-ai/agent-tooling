@@ -13,9 +13,10 @@ reply="$(user_question reply "$plugin" "$payload" 2>/dev/null)" || say 'use a ty
 [[ "$(jq -r .prefix <<<"$reply")" == design-decision: ]] || exit 0
 id="$(jq -er .id <<<"$reply")" || say 'request ID unavailable; nothing recorded'
 line="$(jq -er .text <<<"$reply")" || say 'unreadable prompt; nothing recorded'
+# shellcheck source=../lib/git-environment.sh
+source "$plugin/.agents/lib/git-environment.sh" || say 'Git environment library unavailable; nothing recorded'
+tooling_git_clear_repository_environment || say 'cannot isolate Git discovery; nothing recorded'
 repo="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || say 'no repository; nothing recorded'
-state="$repo/.agents/state/design-decision-request.json"
-[[ -e "$state" || -L "$state" ]] || say 'no research decision is pending; nothing recorded'
 # shellcheck source=../lib/verdict-audit-state.sh
 source "$plugin/.agents/lib/verdict-audit-state.sh" || say 'state library unavailable; nothing recorded'
 # shellcheck source=../lib/timed-user-prompt.sh

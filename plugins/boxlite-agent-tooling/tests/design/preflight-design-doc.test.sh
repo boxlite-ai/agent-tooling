@@ -21,6 +21,7 @@ chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH" PLUGIN_ROOT="$plugin" CLAUDE_PROJECT_DIR="$scratch/repo"
 unset GIT_DIR GIT_WORK_TREE GH_HOST GH_REPO
 pass=0 fail=0
+fixture_session='design-preflight'
 check() { # tool, command, wanted allow|deny
   local input
   case "$1" in
@@ -33,8 +34,8 @@ check() { # tool, command, wanted allow|deny
 }
 check_input() { # tool, tool_input JSON, wanted allow|deny
   local tool="$1" input="$2" want="$3" manifest hook output status denied payload
-  payload="$(jq -nc --arg tool "$tool" --argjson input "$input" --arg cwd "$scratch/repo" \
-    '{tool_name:$tool,cwd:$cwd,tool_input:$input}')"
+  payload="$(jq -nc --arg tool "$tool" --argjson input "$input" --arg cwd "$scratch/repo" --arg session "$fixture_session" \
+    '{tool_name:$tool,cwd:$cwd,session_id:$session,tool_input:$input}')"
   for manifest in hooks.json codex-hooks.json; do
     denied=false
     while IFS= read -r hook; do
@@ -151,7 +152,8 @@ publish "$design"
 design_denial() { # host -> what the design gate tells the agent about an edit
   local root=PLUGIN_ROOT
   [[ "$1" == codex ]] || root=CLAUDE_PLUGIN_ROOT
-  jq -nc --arg cwd "$scratch/repo" '{tool_name:"Write",cwd:$cwd,tool_input:{file_path:"source.py"}}' |
+  jq -nc --arg cwd "$scratch/repo" --arg session "$fixture_session" \
+    '{tool_name:"Write",cwd:$cwd,session_id:$session,tool_input:{file_path:"source.py"}}' |
     (cd "$scratch/repo" && { env -u PLUGIN_ROOT -u CLAUDE_PLUGIN_ROOT "$root=$plugin" \
       bash "$plugin/.agents/hooks/preflight-design-doc.sh" >/dev/null; } 2>&1)
 }
@@ -331,8 +333,9 @@ said() { # description, output, expected text
   else printf 'FAIL %s: %s\n' "$1" "$2"; fail=$((fail+1)); fi
 }
 typed() { # prompt text, session -> what the prompt hook's research helper reports
-  jq -nc --arg prompt "$1" --arg session "${2:-}" '{prompt:$prompt} + if $session == "" then {} else {session_id:$session} end' |
-    (cd "$scratch/repo" && CLAUDE_PROJECT_DIR="$scratch/repo" bash "$plugin/.agents/hooks/design-decision-prompt.sh")
+  local origin="${3:-$scratch/repo}"
+  jq -nc --arg prompt "$1" --arg session "${2-$fixture_session}" '{prompt:$prompt} + if $session == "" then {} else {session_id:$session} end' |
+    (cd "$origin" && CLAUDE_PROJECT_DIR="$origin" bash "$plugin/.agents/hooks/design-decision-prompt.sh")
 }
 two='["high: research: A","high: research: B"]'
 publish "$(revision 1)"; record_on "$(revision 1)" "$two"
@@ -356,7 +359,15 @@ decision_state="$scratch/repo/.agents/state/design-decision-request.json"
 decision_id="$(jq -er .id "$decision_state")"
 expect_denial 'the stop names the typed decision line' codex "design-decision: $decision_id <Redesign|Reflect again|Overrule> <reason>"
 said 'a bare choice records nothing' "$(typed "design-decision: $decision_id Overrule")" 'nothing recorded'
-said 'another session cannot decide' "$(typed "design-decision: $decision_id Overrule fine" other-session)" 'session, branch, or HEAD'
+cp "$decision_state" "$scratch/question"
+for wrong in '' other-session; do
+  said "reject a missing or wrong session ($wrong)" "$(typed "design-decision: $decision_id Overrule fine" "$wrong")" 'nothing recorded'
+  if cmp -s "$decision_state" "$scratch/question"; then
+    printf 'PASS the rejected reply leaves the request unchanged\n'; pass=$((pass+1))
+  else
+    printf 'FAIL the rejected reply changed the request\n'; fail=$((fail+1))
+  fi
+done
 check Write 'edit source' deny
 said 'a typed first line records the choice' \
   "$(typed "$(printf 'design-decision: %s Overrule the gaps are acceptable\nthanks' "$decision_id")")" 'recorded "'
@@ -385,7 +396,8 @@ expect_denial 'an unanswered stop keeps edits blocked' codex 'edits stay blocked
 expect_denial 'an unanswered stop still lists the findings' codex 'Open findings:'
 check Write 'edit source' deny
 decision_id="$(jq -er .id "$decision_state")"
-said 'a late typed line still counts' "$(typed "design-decision: $decision_id Redesign start from the findings")" 'retry the blocked edit before posting'
+git -C "$scratch/repo" worktree add -qd "$scratch/peer" || exit 1
+said 'a late typed line from a peer still counts' "$(typed "design-decision: $decision_id Redesign start from the findings" "$fixture_session" "$scratch/peer")" 'retry the blocked edit before posting'
 expect_denial 'Redesign asks for a fresh draft' codex 'This content already failed its audit'
 probe_block 'a due redesign records a redesign-due block' redesign-due
 unset DESIGN_TEST_CLOCK
