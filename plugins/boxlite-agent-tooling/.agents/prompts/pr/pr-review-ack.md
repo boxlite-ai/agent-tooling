@@ -5,5 +5,5 @@ placeholders: context, review_question
 description: Human review acknowledgment and bounded recovery instructions.
 ---
 
-Review required{{context}}. {{review_question}}
+Review required{{context}}. Apply boxlite-writing. {{review_question}}
 Never infer, fabricate or pre-fill answers. Retry the same command only after the hook records approval.

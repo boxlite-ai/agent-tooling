@@ -596,6 +596,14 @@ Publish each layer through guarded commands, then `gh stack link` verified PR UR
 
 Trusted base/default-branch `.github/workflows/author-review.yml` invokes `scripts/pr-author-review.sh` → `.agents/lib/pr-author-review.sh` → `pr_author_review_run` independently of local hooks.
 
+The bot addresses the eligible reviewer in one sentence and shows the [exact command](../.agents/prompts/pr/pr-author-review-reply.md).
+The [How it works question](../.agents/prompts/pr/pr-review-question.md) stays in local review.
+
+Review the diff and description, including drafts. Recheck the description after edits.
+
+For example, two PRs can initially show the same command. The bot checks for a shared commit only after verifying a reply.
+If the commit is shared, it replaces the command with a request for a distinct commit.
+
 | Live state | Result |
 | --- | --- |
 | No current acknowledgment | Pending; convert ready PR to draft and verify mutation identity/state. |
@@ -609,7 +617,7 @@ Trusted base/default-branch `.github/workflows/author-review.yml` invokes `scrip
 - Subscribe to PR opened/reopened/synchronize/ready/closed and comment created/edited/deleted; serialize per PR without canceling active runs, five-minute job limit.
 - Recompute live state for human comments, including `/recheck-author-review`; ignore new bot comments, repair edited/deleted instruction comments idempotently.
 - Revoke success before scanning; refetch matching comments, retry head races at most three times, and reject edited comments/bot substitutes.
-- One bot prompt uses the shared review question and writing/privacy checks. The comment is the record.
+- Acknowledged PRs and bot PRs without eligible humans show the result without a reply command. The human comment records acknowledgment.
 - Require **Author reviewed the PR** from GitHub Actions in branch rules and queue admission; job name **Update author review status** cannot substitute.
 - Exit 0 means acknowledged/irrelevant, 1 awaiting acknowledgment, 2 error; failed writes cannot revoke remote success and need investigation.
 - Forks follow the same rules; SHA acknowledgment asserts review, never proves reading/description quality, and survives body edits; maintainer approval remains separate.
@@ -628,7 +636,9 @@ For example, `boxlite-ai` lets a human member acknowledge an external contributo
 GitHub can hide private membership from repository tokens. To include private members, supply a separate installation token with organization Members read.
 If minting fails, unset the allowed organization for that run. An empty token alone selects association mode.
 
-The member token only reads membership. A failed, malformed or oversized lookup disables that evidence while authors remain eligible.
+The member token only reads membership. An empty, failed, malformed or oversized lookup leaves only human authors eligible.
+The bot uses the latest lookup for its instructions, so a bot-authored PR shows no command when delegation is unavailable.
+
 Each lookup allows 15 seconds and 100 pages of 100 members on runners with `timeout`.
 The handler prefers an author across all pages and rechecks the selected comment ID and user ID before success.
 

@@ -203,7 +203,7 @@ Generation and recording share [design result limits](docs/design-and-pr-gates.m
 - **twins**: normalized Claude/Codex manifests; generic shares Codex events with unknown identity.
 - **watch**: one post-push JSON event stream/run ID.
 - **wake**: async host turn authenticated by an unspent nonce.
-- **author review acknowledgment**: a fresh, unedited head SHA comment from the human author or an [eligible organization member](docs/design-and-pr-gates.md#author-review-acknowledgment).
+- **author review acknowledgment**: a fresh, unedited head SHA comment from the human author or an [eligible organization member](docs/design-and-pr-gates.md#author-review-acknowledgment). The [publisher](.agents/lib/pr-author-review.sh) adds [reply instructions](.agents/prompts/pr/pr-author-review-reply.md) only while waiting for an eligible human.
 
 ## Code map
 
