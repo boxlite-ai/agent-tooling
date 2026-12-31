@@ -179,7 +179,34 @@ worker_transition() {
   jq -c '.status="consumed"' <<<"$pending" | verdict_audit_write_atomic "$path"
 }
 
+desktop_redesign() {
+  local root="$1" request_id="$2" path request delivery reply live
+  # shellcheck source=../lib/user-question.sh
+  source "$plugin_root/.agents/lib/user-question.sh" || return 1
+  # shellcheck source=../lib/timed-user-prompt.sh
+  source "$plugin_root/.agents/lib/timed-user-prompt.sh" || return 1
+  [[ ! -L "$root/.agents" && ! -L "$root/.agents/state" ]] || return 1
+  path="$root/.agents/state/design-decision-request.json"
+  request="$(timed_user_prompt_read "$path")" || return 1
+  [[ "$(jq -r .id <<<"$request")" == "$request_id" ]] || return 1
+  delivery="$(python3 -IB "$plugin_root/.agents/lib/desktop-redesign.py" <<<"$request")" || return 1
+  reply="$(user_question reply "$plugin_root" "$delivery")" || return 1
+  jq -e --arg id "$request_id" '.prefix=="design-decision:" and .id==$id and (.answer | startswith("Redesign "))' \
+    <<<"$reply" >/dev/null || return 1
+  live="$(worker_snapshot "$root")" || return 1
+  jq -e --argjson request "$request" --arg session "$CODEX_THREAD_ID" '
+    . as $live | .request.blocked and .request.verdict=="FAIL" and
+    ($request.spec.binding | .root==$live.root and .head==$live.head
+      and .branch==(if $live.branch==("detached:"+$live.head) then "" else $live.branch end)
+      and .session==$session and .url==$live.url and .content_sha256==$live.snapshot.content_sha256
+      and .history_hash==$live.request.history_hash and .fails==$live.request.fails
+      and .stop==$live.request.stop)' <<<"$live" >/dev/null || return 1
+  [[ "$(timed_user_prompt_read "$path")" == "$request" ]] || return 1
+  timed_user_prompt prompt-reply "$path" "$request_id" "$(jq -r .text <<<"$reply")"
+}
+
 case "${1:-}" in
+  desktop-redesign) desktop_redesign "$2" "$3" || exit 1 ;;
   execution)
     directory="$(git -C "$2" rev-parse --absolute-git-dir)" || exit 2
     head -c 65536 | verdict_audit_write_atomic "$directory/agent-tooling-design-worker-execution.json" ;;
