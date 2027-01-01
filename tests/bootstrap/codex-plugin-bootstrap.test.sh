@@ -22,6 +22,9 @@ pass=0
 fail=0
 ok()  { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+check_absent() {
+  if [[ ! -e "$FAKE_STATE/$1" ]]; then ok "$2"; else bad "$2"; fi
+}
 check_eq() {
   local desc="$1" got="$2" want="$3"
   if [[ "$got" == "$want" ]]; then ok "$desc"; else bad "$desc (got=$got want=$want)"; fi
@@ -110,10 +113,24 @@ FAKE_STATE="$TMP/codex-state"
 mkdir -p "$FAKE_BIN" "$FAKE_STATE"
 cp "$FAKE_CODEX" "$FAKE_BIN/codex"
 chmod +x "$FAKE_BIN/codex"
+export TEST_PYTHON
+TEST_PYTHON="$(command -v python3)"
+cat > "$FAKE_BIN/python3" <<'PYTHON'
+#!/usr/bin/env bash
+case "$*" in
+  *"/codex-hook-reload.py")
+    printf '%s\n' "${!#}" >> "$FAKE_CODEX_STATE/reloads"
+    [[ -f "$FAKE_CODEX_STATE/accept-reload" ]] && exit 0
+    exit 1 ;;
+esac
+exec "$TEST_PYTHON" "$@"
+PYTHON
+chmod +x "$FAKE_BIN/python3"
 
 run_hook() {
   (cd "$CONSUMER/subdirectory" && \
     PATH="$FAKE_BIN:$PATH" \
+    CODEX_HOME="$TMP/codex-home" \
     FAKE_CODEX_STATE="$FAKE_STATE" \
     FAKE_CODEX_MARKETPLACE_ROOT="${FAKE_CODEX_MARKETPLACE_ROOT:-$CONSUMER}" \
     FAKE_AGENT_TOOLING_STATE="$FAKE_STATE" \
@@ -251,9 +268,7 @@ check_ge "release transition re-reads the plugin catalog after upgrading" \
   "$(( $(command_count '^plugin list ') - before_catalog_reads ))" 2
 check_eq "installed plugin reports the adopted release after upgrade" \
   "$(head -n1 "$FAKE_STATE/plugin-version")" "0.1.6"
-[[ ! -e "$FAKE_STATE/plugin-enabled" ]] \
-  && ok "upgrade preserves the intentionally disabled state" \
-  || bad "upgrade preserves the intentionally disabled state"
+check_absent plugin-enabled "upgrade preserves the intentionally disabled state"
 if jq -e '.systemMessage | contains("new Codex task") and contains("/hooks") and
     test("restart.*(session|client)"; "i")' "$TMP/out" >/dev/null 2>&1; then
   ok "upgrade explains fresh hook review and recovery for open sessions"
@@ -273,6 +288,42 @@ check_eq "same-release startup keeps tooling verification local" \
   "$(wc -l < "$FAKE_STATE/installer-calls" | tr -d ' ')" "$installer_calls_after_transition"
 
 echo
+echo "## Only a verified enabled upgrade attempts runtime recovery"
+check_absent reloads "no recovery on first install, disabled or unchanged releases"
+touch "$FAKE_STATE/plugin-enabled"
+printf '%s\n' "0.1.5" > "$FAKE_STATE/plugin-version"
+FAKE_CODEX_MARKETPLACE_VERSION=0.1.6 run_hook > "$TMP/out" 2> "$TMP/err"
+check_eq "unavailable recovery leaves the upgrade successful" "$?" 0
+check_eq "the enabled plugin reached the adopted version" "$(cat "$FAKE_STATE/plugin-version")" 0.1.6
+check_eq "the consumer tries the adopted helper once" "$(cat "$FAKE_STATE/reloads" 2>/dev/null)" \
+  "$(common_git_dir)/agent-tooling/$NEXT_TOOLING_SHA/plugins/boxlite-agent-tooling/scripts/codex-hook-reload.py"
+if jq -e '.systemMessage | contains("/hooks") and contains("codex-hook-reload.py")' "$TMP/out" >/dev/null; then
+  ok "manual recovery remains available after review"
+else
+  bad "no manual recovery hint"
+fi
+touch "$FAKE_STATE/accept-reload"
+printf '%s\n' "0.1.5" > "$FAKE_STATE/plugin-version"
+refreshed_sha="cccccccccccccccccccccccccccccccccccccccc"
+FAKE_AGENT_TOOLING_SHA="$refreshed_sha" FAKE_AGENT_TOOLING_VERSION=0.1.7 \
+  FAKE_CODEX_MARKETPLACE_VERSION=0.1.7 run_hook > "$TMP/out" 2> "$TMP/err"
+check_eq "accepted recovery leaves the upgrade successful" "$?" 0
+check_eq "reconciliation upgrades the enabled plugin to the refreshed release" \
+  "$(cat "$FAKE_STATE/plugin-version")" 0.1.7
+check_eq "recovery follows adoption during reconciliation" "$(tail -1 "$FAKE_STATE/reloads")" \
+  "$(common_git_dir)/agent-tooling/$refreshed_sha/plugins/boxlite-agent-tooling/scripts/codex-hook-reload.py"
+if jq -e '.systemMessage | contains("accepted a runtime reload") and contains("Verify hook execution")' "$TMP/out" >/dev/null; then
+  ok "reload acknowledgment calls for a live command check"
+else
+  bad "missing guidance after runtime reload"
+fi
+FAKE_CODEX_MARKETPLACE_VERSION=0.1.7 run_hook > "$TMP/out" 2> "$TMP/err"
+check_eq "each enabled upgrade requests recovery once, unchanged startup never does" \
+  "$(wc -l < "$FAKE_STATE/reloads" | tr -d ' ')" 2
+rm -f "$FAKE_STATE/plugin-enabled"
+printf '%s\n' "0.1.6" > "$FAKE_STATE/plugin-version"
+
+echo
 echo "## A host-ahead plugin first advances the adopted tooling revision"
 ORIGINAL_TOOLING_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 adopt_tooling_release "$ORIGINAL_TOOLING_SHA" "0.1.5"
@@ -286,9 +337,7 @@ run_hook > "$TMP/out" 2> "$TMP/err"
 check_eq "hold rejects a missing marketplace before configuration" "$?" 1
 check_eq "hold prevents adding a missing marketplace" \
   "$(command_count '^plugin marketplace add ')" "$before_held_marketplace_adds"
-[[ ! -e "$FAKE_STATE/marketplace" ]] \
-  && ok "held missing-marketplace path leaves host state untouched" \
-  || bad "held missing-marketplace path leaves host state untouched"
+check_absent marketplace "held missing-marketplace path leaves host state untouched"
 touch "$FAKE_STATE/marketplace"
 
 rm -f "$FAKE_STATE/plugin-installed" "$FAKE_STATE/plugin-enabled"
@@ -298,9 +347,7 @@ run_hook > "$TMP/out" 2> "$TMP/err"
 check_eq "hold rejects a missing plugin before installation" "$?" 1
 check_eq "hold prevents installing a missing plugin" \
   "$(command_count '^plugin add ')" "$before_held_plugin_adds"
-[[ ! -e "$FAKE_STATE/plugin-installed" ]] \
-  && ok "held missing-plugin path leaves host state untouched" \
-  || bad "held missing-plugin path leaves host state untouched"
+check_absent plugin-installed "held missing-plugin path leaves host state untouched"
 touch "$FAKE_STATE/plugin-installed"
 rm -f "$FAKE_STATE/plugin-enabled"
 printf '%s\n' "0.1.6" > "$FAKE_STATE/plugin-version"
@@ -313,9 +360,11 @@ FAKE_AGENT_TOOLING_VERSION=0.1.6 \
 FAKE_CODEX_MARKETPLACE_VERSION=0.1.6 \
 run_hook > "$TMP/out" 2> "$TMP/err"
 check_eq "held host-ahead startup fails closed" "$?" 1
-grep -q 'hold' "$TMP/err" \
-  && ok "held mismatch explains the freeze" \
-  || bad "held mismatch explains the freeze (stderr=$(cat "$TMP/err"))"
+if grep -q 'hold' "$TMP/err"; then
+  ok "held mismatch explains the freeze"
+else
+  bad "held mismatch explains the freeze (stderr=$(cat "$TMP/err"))"
+fi
 check_eq "held mismatch does not refresh adopted tooling" \
   "$(wc -l < "$FAKE_STATE/installer-calls" | tr -d ' ')" "$before_held_installs"
 check_eq "held mismatch does not touch the marketplace" \
@@ -341,9 +390,7 @@ check_eq "host-ahead startup does not try to downgrade the marketplace" \
   "$(command_count '^plugin marketplace upgrade ')" "$before_host_ahead_upgrades"
 check_eq "host-ahead startup preserves the newer installed plugin" \
   "$(head -n1 "$FAKE_STATE/plugin-version")" "0.1.6"
-[[ ! -e "$FAKE_STATE/plugin-enabled" ]] \
-  && ok "host-ahead reconciliation preserves disabled state" \
-  || bad "host-ahead reconciliation preserves disabled state"
+check_absent plugin-enabled "host-ahead reconciliation preserves disabled state"
 
 echo
 echo "## A same-name local marketplace is not mistaken for the canonical Git source"
@@ -492,5 +539,10 @@ echo
 startup_host=codex
 # shellcheck source=fixtures/startup-refresh-cases.sh
 source "$REPO_ROOT/tests/bootstrap/fixtures/startup-refresh-cases.sh"
+if python3 -I -B "$REPO_ROOT/tests/bootstrap/codex-hook-reload.test.py"; then
+  ok "runtime recovery validates the daemon, approvals and empty reload"
+else
+  bad "Codex runtime recovery protocol"
+fi
 printf 'RESULT: %d passed, %d failed\n' "$pass" "$fail"
 exit $(( fail > 0 ? 1 : 0 ))

@@ -50,6 +50,7 @@ wrappers validate arguments and dependencies, then call libraries under
 | [sync-installation.sh](sync-installation.sh) | Git lifecycle entry point: repair broken adoption in the foreground, otherwise schedule a throttled background refresh. Failures do not block lifecycle events. |
 | [install.sh](install.sh) | Adopt a validated revision; the consumer installer delegates here after initial setup. |
 | [claude-plugin-bootstrap.sh](claude-plugin-bootstrap.sh), [codex-plugin-bootstrap.sh](codex-plugin-bootstrap.sh) | Shared host startup implementations selected by consumer loaders; check releases, reconcile the current host, and report reload requirements. |
+| [codex-hook-reload.py](codex-hook-reload.py) | After an enabled upgrade or a [manual retry](../../../README.md#recover-from-repeated-codex-hook-failures), verify the local daemon's hook inventory against existing approvals before asking Codex to reload user settings. |
 | [refresh-installation.sh](refresh-installation.sh) `[--if-due] [repo-root]` | Serialize refresh and adoption. `--if-due` also honors refresh opt-out and the polling interval. |
 | [sync-guidance.sh](sync-guidance.sh) `[--check\|--check-current\|--force] [repo-root]` | Splice canonical workflow into consumer instructions. `--check` validates integrity; `--check-current` also rejects stale content; `--force` permits updating modified instruction files. |
 | [check-writing-ownership.sh](check-writing-ownership.sh) `[repo-root]` | Check generated guidance and scan repository Markdown for copied rules owned by `boxlite-writing`. |

@@ -264,9 +264,27 @@ A hold constrains repository tooling; it does not silently roll back host plugin
 After an update, an open session can report `plugin contents changed; hook approval required` on every command.
 The session may still use [earlier approvals](https://github.com/openai/codex/issues/66711).
 
-1. Open a fresh Codex client and inspect `/hooks` or **Settings → Hooks**. Review any changed plugin before granting trust.
-2. Save your work and restart affected clients if their sessions still report failures. Keep intentionally disabled plugins disabled.
-3. Run `git status` in each affected session. Check that the enabled hooks complete on the command itself.
+After a verified upgrade of an enabled plugin, the bootstrap checks the release's hooks and both hashes for each enabled hook against saved approvals.
+If they match, it requests one reload of user settings for all threads on the current user's local Unix daemon.
+The helper sends no configuration edits and grants no approvals.
+
+1. Open a fresh Codex client and inspect `/hooks` or **Settings → Hooks**. Review changed hooks and keep intentionally disabled plugins disabled.
+2. If approval came after the upgrade, run the command below from a trusted consumer checkout.
+3. Run `git status` in each affected session. Check that the enabled hooks complete on the command itself. If failures persist, save your work and restart the affected client.
+
+```bash
+root="$(git rev-parse --path-format=absolute --git-common-dir)/agent-tooling"
+revision="$(head -n 1 "$root/current")"
+if [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+  python3 -I -B "$root/$revision/plugins/boxlite-agent-tooling/scripts/codex-hook-reload.py"
+fi
+```
+
+The optional helper requires Python 3.11+ and `websockets.sync.client.unix_connect` in the selected Python environment.
+Isolated mode ignores the user site, `PYTHONPATH` and the working directory.
+
+Missing dependencies, an unavailable daemon or incomplete evidence leave the verified upgrade intact.
+The helper never installs packages or starts a service.
 
 If the review action is [missing](https://github.com/openai/codex/issues/67571) even in a fresh client, report the error and Codex version. Leave approval records intact.
 

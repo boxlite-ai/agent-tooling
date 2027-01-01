@@ -271,8 +271,8 @@ if [[ "$catalog_plugin_version" != "$expected_plugin_version" ]]; then
   refresh_adopted_tooling || exit 1
 fi
 
+installed_enabled_before=""
 if [[ "$catalog_plugin_version" != "$expected_plugin_version" ]]; then
-  installed_enabled_before=""
   if [[ "$installed_count" == 1 ]]; then
     installed_enabled_before="$(installed_enabled_state)" || {
       printf 'agent-tooling: Codex installed plugin has no boolean enabled state\n' >&2
@@ -348,7 +348,17 @@ elif [[ "$installed_count" != 1 ]]; then
 fi
 
 if [[ "$changed" == 1 ]]; then
-  jq -nc --arg message \
-    'BoxLite agent tooling was installed or updated. Start a new Codex task to load it and review its hooks with /hooks. If hooks keep failing in an older session, save your work and restart the affected client.' \
-    '{systemMessage: $message}'
+  message='BoxLite agent tooling was installed or updated. Start a new Codex task to load it and review its hooks with /hooks.'
+  if [[ "$installed_enabled_before" == true ]]; then
+    # Reconciliation can adopt a newer release while this bootstrap is running.
+    if cache="$(tooling_bootstrap_cache "$repo_root")" &&
+      tooling_command "$host_deadline" python3 -I -B \
+        "$cache/$adopted_tooling_revision/plugins/boxlite-agent-tooling/scripts/codex-hook-reload.py" >/dev/null; then
+      message+=' Codex accepted a runtime reload for open threads. Verify hook execution on your next command.'
+    else
+      message+=' After approval, run codex-hook-reload.py from the adopted release with python3 -I -B.'
+    fi
+  fi
+  message+=' If hooks keep failing in an older session, save your work and restart the affected client.'
+  jq -nc --arg message "$message" '{systemMessage: $message}'
 fi
