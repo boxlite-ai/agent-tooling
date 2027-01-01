@@ -124,7 +124,7 @@ Shell owners release locks on EXIT/INT/TERM; SIGKILL may prevent cleanup; no hot
 | Release | Bump generic/Claude/Codex/OMP manifests and both version fields in Claude/Copilot marketplaces; Codex marketplace follows `main`; `git grep -n '"version"' -- '*plugin.json' '*marketplace.json' '*/package.json'` must show eight equal values; `make test:writing test:parity test:architecture test:skills` must pass. |
 | Merge after a bump | It shares that version, so hosts that installed it never load the merge; bump again before adoption. |
 | Auditor task/dossier format | Bump version so stale sessions request reload instead of receiving incompatible tasks. |
-| Host packaging | Run parity, including symlink-free copies; install/reinstall using real CLI in empty isolated Codex home, checking fresh `skills/list` and `hooks/list`. |
+| Host packaging | Run parity, including symlink-free copies; install/reinstall using real CLI in empty isolated Codex home, checking fresh `skills/list` and `hooks/list`. The Codex marketplace fetches GitHub `main`. To test an unreleased version, commit it on `main` in a scratch clone with `source.url` set to that clone, then add the clone as the marketplace. |
 | Consumer adoption | Run `.agent-tooling/install.sh`, refresh host plugin, then reload/start a new task. |
 | Verification | Separately check recorded revision, worktree hook path, managed guidance, and installed version; preserve holds/unrelated edits. |
 
