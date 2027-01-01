@@ -126,7 +126,7 @@ review() { # SHA-256, findings JSON, advisories JSON -> the auditor's record
     '{content_sha256:$sha, verdict:(if $findings == [] then "PASS" else "FAIL" end),
       findings:$findings, advisories:$advisories}'
 }
-high() { jq -nc --arg gap "$1" '["high: research: " + $gap]'; }
+critical() { jq -nc --arg gap "$1" '["critical: research: " + $gap]'; }
 outcome() { # description, wanted status, status
   if [[ "$3" == "$2" ]]; then printf 'PASS %s\n' "$1"; pass=$((pass+1))
   else printf 'FAIL %s (exit %s, wanted %s)\n' "$1" "$3" "$2"; cat "$scratch/err"; fail=$((fail+1)); fi
@@ -159,7 +159,7 @@ reflection() { # gate request -> a reflection bound to its history and FAIL ids
     checks:[{command:"rg -n claim design.md", expected:"one source", observed:"one source",
       evidence:"design.md:3"}], auditor_gaps:[]}' <<<"$1"
 }
-two='["high: research: Fidelity: quote lacks subject","critical: research: Search: no log"]'
+two='["critical: research: Fidelity: quote lacks subject","critical: research: Search: no log"]'
 a="$(revise a)"
 record 'advisories alone record PASS' 0 "$(review "$a" '[]' '["low: research: Search: wording"]')"
 # A PASS waits for one advice record bound to it; its advisories ride in the request (#335).
@@ -168,11 +168,18 @@ request_has 'a PASS with advisories waits for advice' \
 advise 'the advisor records advice on that PASS' 0 "$(no_advice "$a")"
 status=0; gate edit >/dev/null 2>"$scratch/err" || status=$?
 outcome 'a PASS with its advice allows edits' 0 "$status"
-record 'a high advisory is rejected' 1 "$(review "$a" '[]' '["high: research: Search: missed item"]')"
-record 'FAIL 1 records its findings' 0 "$(review "$a" "$two")"
+record 'a critical advisory is rejected' 1 "$(review "$a" '[]' '[" CRITICAL : research: unsafe"]')"
+for label in ' High ' low nit; do
+  record "a new $label finding needs correction" 1 "$(review "$a" "[\"$label: research: wording\"]")"
+done
+note='["high: research: Search: missed item"]'
+record 'FAIL 1 retains a high advisory alongside critical findings' 0 "$(review "$a" "$two" "$note")"
+request_has 'only critical findings enter recovery' \
+  ".advisories == $note and .open_findings == $two and .recovery.blocking_count == 2"
 b="$(revise b)"
 request_has 'findings survive an edit' ".prior_findings == $two and .findings == [] and .fails == 1"
-record 'FAIL 2 with fewer, new findings records' 0 "$(review "$b" "$(high 'Alternatives: reuse unexamined')")"
+record 'FAIL 2 with fewer, new findings records' 0 "$(review "$b" "$(critical 'Alternatives: reuse unexamined')")"
+seed_legacy_high
 request_has 'a converging FAIL 2 waits for a reflection' '.reflection_due and (.blocked | not) and .fails == 2'
 record 'audit 3 is refused before the reflection' 1 "$(review "$b" '[]')"
 request="$(gate edit 2>/dev/null)" || true
@@ -190,7 +197,7 @@ decide 'Reflect again reopens one audit' 0 'Reflect again'
 request_has 'Reflect again waits for a reflection' '.reflection_due and (.blocked | not)'
 request="$(gate edit 2>/dev/null)" || true
 reflect 'the second reflection binds all three FAILs' 0 "$(reflection "$request")"
-record 'the extra audit fails' 0 "$(review "$c" "$(high 'Transfer: unsupported')")"
+record 'the extra audit fails' 0 "$(review "$c" "$(critical 'Transfer: unsupported')")"
 request_has 'a FAIL after Reflect again stops again' '.blocked and .stop == "cap" and .fails == 4'
 decide 'Overrule ends the loop' 0 Overrule
 status=0; gate edit >/dev/null 2>"$scratch/err" || status=$?
@@ -202,11 +209,15 @@ status=0; grep -q 'no research decision is pending' "$scratch/err" || status=1
 outcome 'the ended cycle reaches the pending-decision check' 0 "$status"
 d="$(revise d)"
 request_has 'overruled findings ride along, marked' \
-  '.prior_findings == ["overruled: high: research: Transfer: unsupported"] and .fails == 0'
+  '.prior_findings == ["overruled: critical: research: Transfer: unsupported"] and .fails == 0'
 record 'FAIL 1 of a new cycle' 0 "$(review "$d" "$two")"
+seed_legacy_high
 e="$(revise e)"
 repeated='["high: research: Fidelity: quote lacks subject"]'
-record 'a repeated finding at FAIL 2 records' 0 "$(review "$e" "$repeated")"
+record 'a changed high finding is new' 1 "$(review "$e" '["high: research: Fidelity: new gap"]')"
+record 'a repeated high finding at FAIL 2 records' 0 "$(review "$e" "$repeated" "$note")"
+request_has 'the open high stays blocking and the new high stays advisory' \
+  ".open_findings == $repeated and .advisories == $note"
 request_has 'a repeat among fewer findings still converges' '.reflection_due and (.blocked | not) and .fails == 2'
 request="$(gate edit 2>/dev/null)" || true
 reflect 'the converging repeat is reflected on' 0 "$(reflection "$request")"
@@ -218,17 +229,17 @@ request_has 'Redesign asks for a fresh draft' '.redesign and .fails == 0 and (.b
 record 'the failed draft cannot be audited after Redesign' 1 "$(review "$e" '[]')"
 f="$(revise f)"
 request_has 'a fresh draft starts a new count' '(.redesign | not) and .fails == 0'
-record 'FAIL 1 again' 0 "$(review "$f" "$(high 'Search: thin log')")"
+record 'FAIL 1 again' 0 "$(review "$f" "$(critical 'Search: thin log')")"
 g="$(revise g)"
 record 'FAIL 2 with a new critical finding records' 0 "$(review "$g" '["critical: research: Local fit: unchecked"]')"
 request_has 'a critical finding stops at FAIL 2' '.blocked and .stop == "early"'
 decide 'Overrule again' 0 Overrule
 # A loop that sheds one finding per round runs unattended until the eighth FAIL.
-shrinking() { jq -nc --argjson n "$1" '[range($n) | "high: research: gap \(.)"]'; }
+shrinking() { jq -nc --argjson n "$1" '[range($n) | (if $n == 9 then "critical" else "high" end) + ": research: gap \(.)"]'; }
 for n in 9 8 7 6 5 4 3; do
   long="$(revise "long$n")"
   record "FAIL with $n findings records" 0 "$(review "$long" "$(shrinking "$n")")"
-  (( n == 9 )) && continue
+  if (( n == 9 )); then seed_legacy_high; continue; fi
   request_has "shrinking to $n findings asks no human" '.reflection_due and (.blocked | not)'
   request="$(gate edit 2>/dev/null)" || true
   reflect "the round with $n findings is reflected on" 0 "$(reflection "$request")"

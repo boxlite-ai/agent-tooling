@@ -1051,7 +1051,7 @@ verdict_audit_normalize_dossier() {  # JSON on stdin
        and all(.[0].findings[]; nonempty_line)
        and ((.[0] | has("advisories") | not)
             or ((.[0].advisories | type) == "array"
-                and all(.[0].advisories[]; nonempty_line)))
+                and all(.[0].advisories[]; nonempty_line and (test("\\A\\s*critical\\s*:"; "i") | not))))
        and (if .[0].verdict == "PASS"
             then (.[0].findings | length) == 0
             else (.[0].findings | length) > 0

@@ -100,16 +100,39 @@ task_text() { # gate output -> the task behind its claim check
   cat "$path"
 }
 reflect() { audit_test_submit_due "$plugin/scripts/audit-reflection.sh" "$(history | jq -r .state_path)"; }
-fail_finding='["high: test: missing evidence. Evidence: source:1. Pass if: evidence shown"]'
-
 ledger="$repo/.agents/state/audit-ledger.jsonl"
-high='.history_review.findings[]?.severity = "high"'
 upheld='.history_review.dispositions[0] |= (.status="open" | .evidence="source:1 still lacks it") | del(.reflection_review)'
+# Load an older result through the history writer. New auditors cannot open a high ID.
+legacy_high_round() (
+  # shellcheck source=../../.agents/lib/audit-reflection.sh
+  source "$plugin/.agents/lib/audit-reflection.sh"
+  lifecycle SubagentStart "$1" >/dev/null
+  dossier FAIL "$2" '[]' '.history_review.findings[0].severity = "high"'
+  jq -c --argjson context "$context" '{context:$context,id:.history_review.attempt_id,
+    outcome:{verdict,evidence:del(.history_review),history_review}}' "$repo/.agents/state/last-audit.json" |
+    audit_reflection record "$(history | jq -r .state_path)" >/dev/null
+  lifecycle SubagentStop "$1" >/dev/null
+)
+
 # Three FAILs with one repeated finding and a referee that upholds it: the loop is stuck.
-stuck_loop() { # jq edit for the first round's finding severity
+stuck_loop() { # legacy high or missing structured severity
+  local fail_finding
+  fail_finding="$(jq -nc --arg level "$1" '[$level + ": test: missing evidence. Evidence: source:1. Pass if: evidence shown"]')"
   out="$(gate)"
-  round "worker-$session_id-1" FAIL "$fail_finding" '[]' "$1"
+  if [[ "$1" == high ]]; then
+    legacy_high_round "worker-$session_id-1" "$fail_finding"
+  else
+    round "worker-$session_id-1" FAIL "$fail_finding" '[]'
+  fi
   gate >/dev/null
+  if [[ "$1" == high ]]; then
+    dossier FAIL "$(jq -c '. + ["high: new issue"]' <<<"$fail_finding")" '[]'
+    local rc=0
+    bash "$plugin/scripts/validate-audit-dossier.sh" commit "$(history | jq -r .state_path)" \
+      "$repo/.agents/state/last-audit.json" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    check "$host: an older open high cannot cover an extra high issue" \
+      "$rc:$(grep -c 'advisories' "$scratch/err" || true)" '1:1'
+  fi
   round "worker-$session_id-2" FAIL "$fail_finding" '[]'
   reflect
   gate >/dev/null
@@ -125,7 +148,7 @@ for host in claude codex; do
   # Two earlier entries: the gate must append to a multi-line ledger, not fail reading it.
   jq -nc '{attempt_id:"earlier-1",gate:"commit",findings:[]},{attempt_id:"earlier-2",gate:"push",findings:[]}' > "$ledger"
   session "forced-$host"
-  stuck_loop "$high"
+  stuck_loop high
   check "$host: a stuck loop with only high findings is due to continue" \
     "$(history | jq -r -L "$plugin/.agents/lib" 'include "audit-reflection-contract"; .state | audit_forced_continuation_due')" true
   out="$(gate)"
@@ -140,7 +163,7 @@ for host in claude codex; do
   check "$host: the FAIL dossier was consumed" "$([[ -e "$repo/.agents/state/last-audit.json" ]] && echo kept || echo consumed)" consumed
 
   session "critical-$host"
-  stuck_loop '.'
+  stuck_loop critical
   check "$host: a missing severity counts as critical and is not forced" \
     "$(history | jq -r -L "$plugin/.agents/lib" 'include "audit-reflection-contract"; .state | audit_forced_continuation_due')" false
   out="$(gate)"

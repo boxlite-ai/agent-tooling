@@ -85,7 +85,7 @@ Matching re-entry preserves deadlines; headless recording gets `min(60, budget)`
 | Prepare | Preflight binds attempt/history; cancels differently bound open work; writes scoped task link with deadline and empty host identity. |
 | Start | `SubagentStart` binds worker generation under control lock. |
 | Stop | Matching worker records once; old events cannot close replacements. |
-| Resume | Block once for missing dossier or pre-deadline `high: unchecked:`; otherwise record dossier/ERROR. |
+| Resume | Block once for a missing dossier or pre-deadline `critical: unchecked:`. Otherwise record the dossier or ERROR. |
 | Handoff | Headless cancels/prepares its own attempt only after checking unfinished same-scope workers. |
 
 Native auditors do not prepare/record history themselves; deadline hooks enforce timing rather than prompt-only timers.
@@ -119,7 +119,8 @@ The audit task and a FAIL's findings travel by claim check ([design #407](https:
 Both routes load [shared criteria](../../../.agents/prompts/audit/commit-push-criteria.md); missing/invalid delivery blocks dispatch; operation inputs remain untrusted.
 
 - Apply scoped rules/design first; investigate bugs, performance, and maintainability by risk; verify findings and reconcile complete coverage even after blockers.
-- Critical/high findings FAIL; low/nit stay advisory; deadline policy governs unfinished proof; entries require anchors and pass conditions within 1024 bytes.
+- Only new critical issues enter findings. High, low and nit issues stay advisory, even alongside a blocker.
+- Unresolved prior IDs still block. The deadline policy governs unfinished proof. Entries require anchors and pass conditions within 1024 bytes.
 - `google-code-review` loads attributed, pinned CC BY 3.0 guidance beneath repository contracts; Claude defaults to high effort, Codex retains its default.
 
 Prompt tests establish delivery, not model compliance or recall.

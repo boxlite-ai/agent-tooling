@@ -570,6 +570,10 @@ check "Git evidence covers requirements and extra scope" \
 check "Git findings identify mismatches or missing evidence" \
   'Cite omissions, deviations, extras or missing proof.' \
   "$(subagent_strip_frontmatter "$test_policy")"
+# shellcheck disable=SC2016
+check "Git test policy keeps required proof blocking until expiry" \
+  'Missing test proof: `critical: unchecked:` FAIL until deadline-policy.md applies.' \
+  "$(subagent_strip_frontmatter "$test_policy")"
 for relative in \
   .agents/prompts/audit/commit-push-tests.md \
   .agents/skills/boxlite-verdict-audit/SKILL.md; do
@@ -664,16 +668,15 @@ for route in native headless; do
     'Reconcile requirements, changed paths, and required checks' \
     'Recheck evidence; drop unsupported claims; deduplicate gaps' \
     '<severity>: <check>: <gap>. Evidence: <anchor>. Pass if: <condition>' \
-    'critical (bypass, unsafe), high (changes decision, scope or verdict)' \
-    'Confirmed rule violations: high/critical. Other missing proof before deadline:' \
-    'high: unchecked: <check; reason>' \
+    'New `findings`: critical only (bypass, unsafe). Unresolved IDs block.' \
+    '`advisories`: high (rule violation, decision or scope impact), low, nit.' \
+    'Missing required proof before expiry: `critical: unchecked: <check; reason>`' \
     'FAIL iff findings; advisories never FAIL'; do
     check "$route code review carries: $rule" "$rule" "$route_prompt"
   done
   check "$route receives the complete shared criteria" "$audit_criteria" "$route_prompt"
   check_no "$route omits the TL;DR section" '## TL;DR' "$route_prompt"
-  # shellcheck disable=SC2016
-  check "$route reserves advisories for low/nit entries" '`advisories`: low, nit.' "$route_prompt"
+  check_no "$route omits the high blocker marker" 'high: unchecked:' "$route_prompt"
   check_no "$route omits superseded phase-only entries" '<phase>: <one-line' "$route_prompt"
   static_precedes_dynamic "$route establishes the contract before investigation" \
     "$route_prompt" '## Contract' '## Investigate'
@@ -682,10 +685,13 @@ for route in native headless; do
   static_precedes_dynamic "$route reconciles coverage before verdict" \
     "$route_prompt" 'Reconcile requirements' 'FAIL iff findings'
 done
-check "native dossier example uses critical/high findings" \
-  '<one-line critical or high entry>' "$(cat "$PLUGIN_ROOT/.claude/agents/commit-push-auditor.md")"
-check "native dossier example uses low/nit advisories" \
-  '<one-line low or nit entry>' "$(cat "$PLUGIN_ROOT/.claude/agents/commit-push-auditor.md")"
+commit_spec="$(cat "$PLUGIN_ROOT/.claude/agents/commit-push-auditor.md")"
+check "native subject review distinguishes secrets from style" \
+  'Secrets are critical. Record style violations as high advisories' "$commit_spec"
+check "native dossier example uses critical findings" \
+  '<one-line critical entry>' "$commit_spec"
+check "native dossier example includes high advisories" \
+  '<one-line high, low or nit entry>' "$commit_spec"
 # Without a pin, Claude runs inherit the session level (medium on the 5.5 family).
 # Design #326's replays chose high: medium missed injected defects, and xhigh ran past
 # the 720 s audit budget. One key keeps the level unambiguous; Claude Code reads it per

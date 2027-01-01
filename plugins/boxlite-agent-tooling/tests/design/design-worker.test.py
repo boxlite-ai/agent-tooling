@@ -117,14 +117,24 @@ class OwnedWorker(unittest.TestCase):
     def test_owned_roles_and_exact_snapshot(self):
         for host in ("codex", "claude"):
             with self.subTest(host=host):
+                advisory = "high: How it works: missing example"
+                queued = self.bin / "result.json"
+                queued.write_text(json.dumps({"verdict": "PASS", "findings": [], "advisories": [advisory]}))
                 result = self.hook(host=host)
                 diagnostics = self.repo / ".git/agent-tooling-design-worker-diagnostics.json"
                 self.assertEqual(result.returncode, 0, result.stderr + (diagnostics.read_text() if diagnostics.exists() else ""))
                 auditor = self.record("audit")
                 self.assertEqual(auditor["verdict"], "PASS")
+                self.assertEqual(auditor["advisories"], [advisory])
+                self.assertEqual(auditor["failures"], [])
+                task = (self.bin / "task.txt").read_text()
+                self.assertIn("New `findings`: critical only", task)
+                self.assertIn("`advisories`: high", task)
+                self.assertIn("including high", task)
                 self.assertEqual(auditor["worker_provenance"]["role"], "auditor")
                 self.assertNotEqual(self.gate().returncode, 0)
 
+                queued.unlink()
                 result = self.hook(host=host)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 advisor = self.record("advice")
@@ -194,18 +204,39 @@ class OwnedWorker(unittest.TestCase):
     def test_claude_referee_uses_the_same_owned_contract(self):
         self.check_referee("claude")
 
+    def seed_legacy_high(self):
+        path = self.repo / ".git/agent-tooling-design-audit.json"
+        result = subprocess.run(["jq", "-e", "-L", str(self.plugin / ".agents/lib"), "-f",
+                                 str(self.plugin / "tests/design/fixtures/legacy-high.jq"), str(path)],
+                                check=True, capture_output=True)
+        path.write_bytes(result.stdout)
+
     def fail_designs(self, rounds, host="codex"):
         queued = self.bin / "result.json"
         for number, findings in enumerate(rounds):
             if number:
                 self.doc["body"] += "\nA revised design candidate."
                 (self.bin / "document.json").write_text(json.dumps(self.doc))
-            queued.write_text(json.dumps({"verdict": "FAIL", "findings": findings, "advisories": []}))
+            seed = number == 0 or findings != rounds[number - 1]
+            report = [item.replace("high:", "critical:", 1) for item in findings] if seed else findings
+            queued.write_text(json.dumps({"verdict": "FAIL", "findings": report, "advisories": []}))
             result = self.hook(host=host)
             self.assertEqual(result.returncode, 0, result.stderr)
+            if seed:
+                self.seed_legacy_high()
             queued.unlink()
             result = self.hook(host=host)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_open_high_cannot_move_to_advisories(self):
+        prior = ["high: F1: source.txt:1 unresolved"]
+        self.fail_designs([prior])
+        before = self.record("audit")
+        (self.bin / "result.json").write_text(json.dumps({"verdict": "PASS", "findings": [], "advisories": prior}))
+        result = self.hook()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("open finding", result.stderr)
+        self.assertEqual(self.record("audit"), before)
 
     def check_referee(self, host):
         findings = [f"high: F{number}: source.txt:1 needs check {number}" for number in range(1, 6)]
@@ -714,12 +745,13 @@ sys.exit(result.returncode)
         runtime=importlib.util.module_from_spec(spec);spec.loader.exec_module(runtime)
         with patch.dict(os.environ,self.env,clear=True):capture=runtime.bridge(self.repo,"snapshot")
         digest=capture["snapshot"]["content_sha256"]
-        outcomes=[{"content_sha256":digest,"verdict":"FAIL","findings":["high: first finding","high: second finding"],"advisories":[]},
+        outcomes=[{"content_sha256":digest,"verdict":"FAIL","findings":["critical: first finding","critical: second finding"],"advisories":[]},
                   {"content_sha256":digest,"advice":[]},
-                  {"content_sha256":digest,"verdict":"FAIL","findings":["high: third finding"],"advisories":[]}]
+                  {"content_sha256":digest,"verdict":"FAIL","findings":["critical: third finding"],"advisories":[]}]
         for outcome in outcomes:
             (self.bin/"result.json").write_text(json.dumps(outcome))
             result=self.hook();self.assertEqual(result.returncode,0,result.stderr)
+        self.seed_legacy_high()
         with patch.dict(os.environ,self.env,clear=True):capture=runtime.bridge(self.repo,"snapshot")
         self.assertTrue(capture["request"]["reflection_due"])
         state=self.record("audit")

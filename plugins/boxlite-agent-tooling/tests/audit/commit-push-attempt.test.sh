@@ -121,12 +121,12 @@ attempts() {  # -> "id:verdict" per attempt
 }
 
 # Write a dossier bound to the prepared attempt: verdict, findings, binding, history review.
-write_dossier() {  # verdict findings-json
+write_dossier() {  # verdict findings-json [advisories-json]
   local input="$R/.agents/state/last-audit.json" history
   # shellcheck disable=SC2012  # fixture names are hex; newest is the prepared input
   history="$(ls -t "$R"/.agents/state/audit-input-*.json | head -1)"
-  jq -nc --arg verdict "$1" --argjson findings "$2" \
-    '{verdict:$verdict,findings:$findings,advisories:[],commit_subject_hash:""}' > "$input"
+  jq -nc --arg verdict "$1" --argjson findings "$2" --argjson advisories "${3:-[]}" \
+    '{verdict:$verdict,findings:$findings,advisories:$advisories,commit_subject_hash:""}' > "$input"
   bash "$FIXTURE" "$(jq -nc --arg path "$history" '{history_path:$path}')" "$input" bind
 }
 
@@ -189,7 +189,7 @@ check_eq "SubagentStop records the dossier verdict" "$(attempts | sed 's/.*://')
 
 for host in claude codex; do
   echo "SubagentStop preserves unchecked lifecycle decisions ($host)"
-  prefix='high: unchecked:'
+  prefix='critical: unchecked:'
   findings="$(jq -nc --arg prefix "$prefix" \
     '[$prefix + " tests not verified. Evidence: receipts unread. Pass if: verify the test runs."]')"
   use_session "attempt-$host-${prefix%%:*}-early"
@@ -218,15 +218,41 @@ for host in claude codex; do
   check_eq "$host $prefix late link is removed" \
     "$([[ -e "$LINK" ]] && echo present || echo gone)" "gone"
 
-  use_session "attempt-$host-ordinary-high"
+  use_session "attempt-$host-ordinary-critical"
   stage_change
   preflight >/dev/null
-  write_dossier FAIL '["high: correctness: error text contains unchecked: literally. Evidence: reviewed path. Pass if: preserve the result."]'
-  check_eq "$host ordinary high finding allows stop" \
+  write_dossier FAIL '["critical: correctness: error text contains unchecked: literally. Evidence: reviewed path. Pass if: preserve the result."]'
+  check_eq "$host ordinary critical finding allows stop" \
     "$(stop_as_host "$host" false | jq -r '.decision // "allow"')" "allow"
-  check_eq "$host ordinary high finding records FAIL" "$(attempts | sed 's/.*://')" "FAIL"
-  check_eq "$host ordinary high finding removes link" \
+  check_eq "$host ordinary critical finding records FAIL" "$(attempts | sed 's/.*://')" "FAIL"
+  check_eq "$host ordinary critical finding removes link" \
     "$([[ -e "$LINK" ]] && echo present || echo gone)" "gone"
+
+  echo "High advisories survive the Git gate ($host)"
+  note='["high: performance: duplicate reads. Evidence: f:1. Pass if: read once."]'
+  use_session "attempt-$host-advisory"
+  stage_change
+  preflight >/dev/null
+  write_dossier PASS '[]' "$note"
+  stop_as_host "$host" false >/dev/null
+  accepted="$(preflight)"
+  check_eq "$host high advisory reaches Git without denial" \
+    "$(jq -r --argjson note "$note" '.hookSpecificOutput | .permissionDecision == null and
+      (.additionalContext | contains($note[0]))' <<<"$accepted")" true
+  check_eq "$host high advisory persists without a retry or registry entry" \
+    "$(inspect_history | jq -r --argjson note "$note" '.state | .registry == [] and
+      [.attempts[].outcome.verdict] == ["PASS"] and .attempts[0].outcome.evidence.advisories == $note')" true
+
+  use_session "attempt-$host-mixed"
+  stage_change
+  preflight >/dev/null
+  write_dossier FAIL '["critical: unsafe write. Evidence: f:2. Pass if: validate input."]' "$note"
+  stop_as_host "$host" false >/dev/null
+  check_eq "$host critical issue with a high advisory denies Git" \
+    "$(preflight | jq -r .hookSpecificOutput.permissionDecision)" deny
+  check_eq "$host mixed report keeps the advisory outside blocking history" \
+    "$(inspect_history | jq -r --argjson note "$note" '.state |
+      [.registry[].severity] == ["critical"] and .attempts[0].outcome.evidence.advisories == $note')" true
 done
 
 echo "Codex SubagentStop closes the attempt the same way"

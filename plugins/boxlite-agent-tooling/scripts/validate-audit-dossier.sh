@@ -47,6 +47,7 @@ else
   ')" || { printf 'audit-dossier: invalid Git dossier shape, kind, or verdict/findings\n' >&2; exit 1; }
 fi
 if [[ "$history_path" == - ]]; then
+  printf '%s' "$candidate" | jq -e -L "$library" 'include "audit-dossier"; audit_dossier_check_severity([])' >/dev/null || exit 1
   printf '%s' "$candidate" | jq -e '.history_review == null and .reflection_review == null' >/dev/null || {
     printf 'audit-dossier: history assessments require the supplied history input\n' >&2; exit 1;
   }

@@ -64,10 +64,15 @@ for kind in verdict commit push; do
       /bin/bash "$cli" "$kind" "$history" - <"$candidate"
   fi
   [[ "$(snapshot)" == "$before" ]]
-  for mutation in '.advisories=["low: note"]' '.reflection_review=null'; do
+  for mutation in '.advisories=["high: note","low: comment","nit: spelling"]' '.reflection_review=null'; do
     change "$mutation"
     expect 0 '' bash "$cli" "$kind" "$history" "$scratch/changed.json"
   done
+  change '.advisories=["  CrItIcAl : unsafe"]'
+  expect 1 '' bash "$cli" "$kind" "$history" "$scratch/changed.json"
+  if audit_reflection_gate "$context" record first "$(cat "$scratch/changed.json")" >"$scratch/out" 2>"$scratch/err"; then
+    printf 'FAIL: %s recorded a critical advisory\n' "$kind" >&2; exit 1
+  fi
   # Verdict dossiers may omit advisories; Git dossiers always carry them.
   change 'del(.advisories)'
   expect "$([[ "$kind" == verdict ]] && echo 0 || echo 1)" '' \
@@ -114,19 +119,29 @@ for kind in verdict commit push; do
     printf 'FAIL: parent accepted changed binding after valid preflight\n' >&2; exit 1
   fi
   [[ "$(snapshot)" == "$before" ]]
-  audit_reflection_gate "$context" record first "$(cat "$candidate")" >/dev/null
-  jq -e '.attempts[-1].outcome.verdict == "PASS"' "$state" >/dev/null
+  change '.advisories=["high: avoid repeated work"]'
+  audit_reflection_gate "$context" record first "$(cat "$scratch/changed.json")" >/dev/null
+  jq -e '.attempts[-1].outcome.verdict == "PASS" and .registry == [] and (.attempts | length) == 1
+    and .attempts[-1].outcome.evidence.advisories == ["high: avoid repeated work"]' "$state" >/dev/null
+  [[ ! -e "$repo/.agents/state/audit-ledger.jsonl" ]]
   expect 1 'pending attempt' bash "$cli" "$kind" "$state" "$candidate"
 done
 
 # Registry IDs and statuses come from the production record transition.
 prepare verdict findings
-change '.verdict="FAIL" | .findings=["high: missing proof"] |
-  .history_review.findings=[{id:"NEW",invariant:"evidence complete",behavior:"delivery",
+change '.verdict="FAIL" | .findings=["critical: missing proof"] | .advisories=["high: caveat buried"] |
+  .history_review.findings=[{id:"NEW",severity:"critical",invariant:"evidence complete",behavior:"delivery",
     criterion:"proof recorded",evidence:"required check absent",origin:"existing",
     origin_evidence:"first audit",review_gap:"",review_change:"",reopening:null,conflict:null,criterion_change:null}]'
+for mutation in '.findings+=[" HIGH : caveat buried"]' '.findings+=["low: wording"]' '.findings+=["nit: spelling"]' \
+  '.history_review.findings[0].severity="high"'; do
+  jq "$mutation" "$scratch/changed.json" >"$scratch/misplaced.json"
+  expect 1 'advisories' bash "$cli" verdict "$history" "$scratch/misplaced.json"
+done
 expect 0 '' bash "$cli" verdict "$history" "$scratch/changed.json"
 audit_reflection_gate "$context" record first "$(cat "$scratch/changed.json")" >/dev/null
+jq -e '.attempts[-1].outcome.evidence.advisories == ["high: caveat buried"]
+  and [.registry[].severity] == ["critical"]' "$state" >/dev/null
 input="$(jq -c '.attempts[-1].input|{binding,snapshot,deadline}' "$history")"
 request="$(audit_reflection_gate "$context" prepare retry "$input")"
 history="$(jq -r .history_path <<<"$request")"
@@ -136,7 +151,7 @@ jq --slurpfile h "$history" '.history_review.attempt_id="retry" | .history_revie
 expect 0 '' bash "$cli" verdict "$history" "$scratch/resolved.json"
 jq '.history_review.dispositions[0].status="open"' "$scratch/resolved.json" >"$scratch/open.json"
 expect 1 'unresolved history' bash "$cli" verdict "$history" "$scratch/open.json"
-jq '.verdict="FAIL" | .findings=["high: still missing"]' "$scratch/open.json" >"$scratch/fail.json"
+jq '.verdict="FAIL" | .findings=["critical: still missing"]' "$scratch/open.json" >"$scratch/fail.json"
 expect 0 '' bash "$cli" verdict "$history" "$scratch/fail.json"
 
 prepare verdict boundaries

@@ -3,7 +3,7 @@ name: commit-push-tests
 used-by: .agents/prompts/audit/commit-push-criteria.md
 ---
 
-# Review evidence
+# Evidence
 
 Use host receipts, complete native records or safe reruns. Bash suites count.
 
@@ -11,7 +11,7 @@ Use host receipts, complete native records or safe reruns. Bash suites count.
 - Trace design decisions and requirements to staged/pushed trees, changes back to scope. Cite omissions, deviations, extras or missing proof.
 - Inventory evidence; probe sandbox.
 - Verify denial records. Preserve lifecycle checks and permissions.
-- Missing test proof: `high: unchecked` FAIL until deadline-policy.md applies.
+- Missing test proof: `critical: unchecked:` FAIL until deadline-policy.md applies.
 
 ## Bind execution
 
