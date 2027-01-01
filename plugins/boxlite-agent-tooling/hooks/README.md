@@ -20,7 +20,9 @@ Implementations live in [`.agents/hooks/`](../.agents/hooks/README.md);
 ## Session research reminder
 
 The enabled plugin adds a [short research reminder](../.agents/prompts/reminders/session-research.md) to fresh sessions, including outside managed repositories.
-For example, an agent recommending a library migration should check current upstream guidance against the installed version. A spelling correction calls for no extra search.
+It covers any question or decision, technical or not, whose answer depends on facts or practices the agent has not verified.
+
+For example, an agent recommending a library migration should check current upstream guidance against the installed version. Advice on making team channels private should check how other teams do it. A spelling correction calls for no extra search.
 
 | Host | Trigger | Delivery |
 | --- | --- | --- |

@@ -43,6 +43,8 @@ for manifest in hooks codex-hooks generic-hooks; do
           select(.hookEventName == "SessionStart") end |
         .additionalContext | strings |
         select(contains("boxlite-research") and contains("best practices") and
+          contains("any question or decision, technical or not") and
+          contains("simple or settled") and
           contains("uncertainty") and contains("offline") and
           (test("PRIVATE_INPUT|used-by:|placeholders:") | not))' <<<"$response")"; then
       bad "$manifest delivers only packaged research guidance on $source"
