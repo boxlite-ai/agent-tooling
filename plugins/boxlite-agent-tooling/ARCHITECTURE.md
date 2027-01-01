@@ -105,6 +105,12 @@ Replaying a recorded decision preserves its original outcome.
 
 ### Audit progress
 
+Design, Git and final-response auditors record new high, low and nit issues in `advisories`.
+Only critical issues open blocking findings. A mixed report retains its notes and retries the blockers.
+
+For example, a high performance concern alone permits PASS. A confirmed unsafe bypass alongside it requires FAIL.
+The [audit record](.agents/hooks/audit/state.md#progress-diagnostics) keeps earlier open blockers until review resolves them or a recovery decision applies.
+
 History inspection for commit, push, and verdict, plus design status, uses `.agents/lib/audit-loop.jq` for read-only classification.
 For example, two ERROR rounds report `infra` while the existing reflection and permission checks still apply.
 See [progress diagnostics](.agents/hooks/audit/state.md#progress-diagnostics) for severity, legacy records, bounds, and reconstruction limits.

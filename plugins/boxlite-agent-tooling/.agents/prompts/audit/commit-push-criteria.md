@@ -35,9 +35,8 @@ Recheck evidence; drop unsupported claims; deduplicate gaps.
 
 ≤1024 B/line: `<severity>: <check>: <gap>. Evidence: <anchor>. Pass if: <condition>`.
 
-- `findings`: critical (bypass, unsafe), high (changes decision, scope or verdict).
-- `advisories`: low, nit.
-- Confirmed rule violations: high/critical. Other missing proof before deadline:
-  `high: unchecked: <check; reason>`.
+- New `findings`: critical only (bypass, unsafe). Unresolved IDs block.
+- `advisories`: high (rule violation, decision or scope impact), low, nit.
+- Missing required proof before expiry: `critical: unchecked: <check; reason>`.
 
 FAIL iff findings; advisories never FAIL. PASS: `findings: []`.

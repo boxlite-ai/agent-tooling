@@ -117,7 +117,7 @@ candidate() { # PASS|FAIL -> production-bound candidate file
   [[ -n "$history" ]]
   jq --arg verdict "$1" --arg kind "$kind" '
     .attempts[-1].input.binding + {verdict:$verdict,advisories:["low: unchecked at deadline: execution records remain unread"],
-      findings:(if $verdict=="FAIL" then ["high: confirmed defect: observed failing assertion"] else [] end)}
+      findings:(if $verdict=="FAIL" then ["critical: confirmed defect: observed failing assertion"] else [] end)}
     + (if $kind=="verdict" then {proof:[]} else {commit_subject_hash:""} end)' "$history" > "$scratch/candidate"
   bash "$plugin/tests/audit/fixtures/audit-history-result.sh" \
     "$(jq -nc --arg path "$history" '{history_path:$path}')" "$scratch/candidate" bind

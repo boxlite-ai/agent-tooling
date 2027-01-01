@@ -11,7 +11,7 @@ Never invent/extend it. Require completeness until expiry.
 At expiry, stop checks, clean up owned work and report:
 
 - In commit/push audits, unverified design conformance remains a critical blocker.
-- FAIL on this or confirmed blockers, including prior findings.
+- FAIL on critical issues or unresolved prior findings.
   Else PASS even with zero checks completed.
 - Other incomplete checks get advisories with reasons and next steps.
   Never claim verification or flag expiry itself.

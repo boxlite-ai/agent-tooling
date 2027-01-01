@@ -91,7 +91,7 @@ for kind in verdict commit push; do
     request="$(audit_reflection_gate "$context" prepare "$attempt" "$input")"
     id="$(jq -r .attempt_id <<<"$request")"; history="$(jq -r .history_path <<<"$request")"
     state="$(jq -r .state_path <<<"$request")"
-    jq '.verdict="FAIL" | .findings=["high: confirmed defect: check produced a wrong result"]' <<<"$result" >"$scratch/blocker"
+    jq '.verdict="FAIL" | .findings=["critical: confirmed defect: check produced a wrong result"]' <<<"$result" >"$scratch/blocker"
     bash "$plugin/tests/audit/fixtures/audit-history-result.sh" "$request" "$scratch/blocker" bind
     if [[ "$attempt" == second ]]; then
       for disposition in open not_assessed; do

@@ -60,10 +60,12 @@ Example: FAIL(F1), ERROR, FAIL(F1) is `stalled`; FAIL(F1), ERROR, ERROR is `infr
 Two ERRORs still require the existing reflection; `infra` grants no continuation.
 Pending attempts appear separately as `pending:true`; progress compares completed outcomes.
 
+Git and verdict history retain notes in `outcome.evidence.advisories`. Notes open no registry ID, trigger no retries and create no ledger entries.
+
 - `blocking_count` and `critical_ids` describe the latest reconstructed findings, including findings retained through ERROR or cancellation.
 - `compared_failures` counts up to two FAILs; `history_complete` describes reconstruction, never review coverage or permission.
 - Canonical views contain at most sixteen rounds and 144 unique IDs per round, allowing 128 registry entries plus sixteen opaque gaps; malformed views reject.
-- New history dossiers require explicit `critical` or `high`; absent legacy severity defaults to critical and cannot downgrade an open critical finding.
+- New blockers are `critical`. Missing severity defaults to critical. Prior open `high` IDs still require a disposition.
 - Accepted dispositions close findings; a justified reopening starts a new severity assessment.
 - Opaque legacy FAILs remain critical reconstruction gaps; truncated or unavailable design rounds set `history_complete:false`.
 - Design identities are exact finding lines; only `high:` prefixes denote high severity, and design worker startup ERRORs are outside this progress record.

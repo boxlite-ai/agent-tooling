@@ -100,7 +100,7 @@ task_text() { # gate output -> the task behind its claim check
   cat "$path"
 }
 reflect() { audit_test_submit_due "$plugin/scripts/audit-reflection.sh" "$(history | jq -r .state_path)"; }
-fail_finding='["high: test: missing evidence. Evidence: source:1. Pass if: evidence shown"]'
+fail_finding='["critical: test: missing evidence. Evidence: source:1. Pass if: evidence shown"]'
 
 for host in claude codex; do
   export BOXLITE_HOOK_HOST="$host"

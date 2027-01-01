@@ -295,7 +295,7 @@ expect_denial 'recorded advice starts implementation without a human wait' claud
 expect_denial 'advice is reported later and stays human-accepted' codex \
   'adopt an item only after the human accepts it'
 expect_denial 'design-changing advice pauses for the human' claude \
-  'If an item would change the design'
+  'If advisor advice would change the design'
 advise '[]' || { printf 'FAIL recording empty advice\n'; fail=$((fail+1)); }
 for tool in Write Edit MultiEdit NotebookEdit apply_patch; do
   check "$tool" 'edit source' allow
@@ -309,10 +309,11 @@ check Write 'edit source' allow
 advised="$design"$'\n\nWith an advisory.'
 publish "$advised"
 jq -nc --arg sha "$(digest_of "$advised")" '{content_sha256:$sha, verdict:"PASS", findings:[],
-  advisories:["low: search: log one more index. Evidence: probe. Pass if: logged"]}' |
+  advisories:["high: search: log one more index. Evidence: probe. Pass if: logged"]}' |
   (cd "$scratch/repo" && bash "$fixture_cli" verdict) >/dev/null ||
   { printf 'FAIL recording a PASS with an advisory\n'; fail=$((fail+1)); }
 expect_denial 'the advice route lists stored advisories' claude 'log one more index'
+expect_denial 'advisories need no decision' codex 'Advisories alone never require a decision'
 # The research loop through the hook (design #309).
 cat > "$scratch/bin/date" <<'SH'
 #!/usr/bin/env bash
@@ -334,10 +335,11 @@ typed() { # prompt text, session -> what the prompt hook's research helper repor
   jq -nc --arg prompt "$1" --arg session "${2:-}" '{prompt:$prompt} + if $session == "" then {} else {session_id:$session} end' |
     (cd "$scratch/repo" && CLAUDE_PROJECT_DIR="$scratch/repo" bash "$plugin/.agents/hooks/design-decision-prompt.sh")
 }
-two='["high: research: A","high: research: B"]'
+two='["critical: research: A","critical: research: B"]'
 publish "$(revision 1)"; record_on "$(revision 1)" "$two"
 publish "$(revision 2)"
-record_on "$(revision 2)" '["high: research: C"]'
+record_on "$(revision 2)" '["critical: research: C"]'
+seed_legacy_high
 if jq -e --argjson previous "$two" '.prior_findings==$previous and (has("advice")|not)' "$fixture_bin/task-input.json" >/dev/null; then
   printf 'PASS owned auditor receives prior findings without advice\n'; pass=$((pass+1))
 else
@@ -347,7 +349,6 @@ expect_denial 'a converging FAIL 2 asks for a reflection' codex "scripts/design-
 expect_denial 'the reflection names the design to update' codex "The next audit of $url waits for a reflection."
 probe_block 'a due reflection records a reflection-due block' reflection-due
 rm -f "$(git -C "$scratch/repo" rev-parse --absolute-git-dir)/agent-tooling-design-audit.json"
-two='["critical: research: A","high: research: B"]'
 record_on "$(revision 2)" "$two"
 publish "$(revision 3)"; record_on "$(revision 3)" "$two"
 expect_denial 'critical findings at FAIL 2 stop the loop' codex 'INCOMPLETE: the design-audit loop stopped after FAIL 2'

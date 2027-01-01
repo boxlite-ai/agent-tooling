@@ -548,12 +548,12 @@ R="$(setup)"; write_transcript "$R" "The root cause is the stale socket path."
 payload="$(jq -nc --arg p "$R/transcript.jsonl" \
   '{transcript_path:$p, hook_event_name:"Stop", session_id:"session-a", turn_id:"turn-a"}')"
 advisory_pass_out="$(export TEST_AUDIT_VERDICT=PASS \
-  TEST_AUDIT_ADVISORIES='["socket.rs:59 is cited; the call is on :60"]'
+  TEST_AUDIT_ADVISORIES='["high: socket.rs:59 is cited; the call is on :60"]'
   run_payload_hook "$R" "$payload")"
 advisory_pass_note="$(printf '%s' "$advisory_pass_out" | jq -r '.systemMessage // ""' 2>/dev/null)"
 advisory_pass_keys="$(printf '%s' "$advisory_pass_out" | jq -c 'keys' 2>/dev/null)"
 if [[ "$advisory_pass_keys" == '["continue","systemMessage"]' \
-   && "$advisory_pass_note" == *"socket.rs:59 is cited; the call is on :60"* \
+   && "$advisory_pass_note" == *"high: socket.rs:59 is cited; the call is on :60"* \
    && ! -e "$(session_state_path "$R" last-verdict.json session-a)" \
    && ! -e "$(session_state_path "$R" verdict-request session-a)" ]]; then
   ok "PASS advisories end the turn and reach only the human"
@@ -568,7 +568,7 @@ R="$(setup)"; write_transcript "$R" "The root cause is the stale socket path."
 payload="$(jq -nc --arg p "$R/transcript.jsonl" \
   '{transcript_path:$p, hook_event_name:"Stop", session_id:"session-a", turn_id:"turn-a"}')"
 advisory_fail_out="$(export TEST_AUDIT_VERDICT=FAIL \
-  TEST_AUDIT_ADVISORIES='["wording could be tighter"]'
+  TEST_AUDIT_ADVISORIES='["high: wording could be tighter"]'
   run_payload_hook "$R" "$payload")"
 advisory_fail_reason="$(printf '%s' "$advisory_fail_out" | jq -r '.reason // ""' 2>/dev/null)"
 if [[ "$(decision_from_output "$advisory_fail_out")" == block \

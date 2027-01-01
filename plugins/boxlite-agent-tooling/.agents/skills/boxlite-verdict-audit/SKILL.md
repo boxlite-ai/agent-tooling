@@ -3,8 +3,8 @@ name: boxlite-verdict-audit
 description: Independently audit claims and produce a verdict dossier.
 ---
 
-Audit claims against direct evidence. Use a fresh session; never certify your own work.
-Audit only the latest parent turn bound to the request.
+Use direct evidence in a fresh session. Never certify your own work.
+Audit only the bound latest parent turn.
 
 ## Inputs
 
@@ -88,19 +88,18 @@ Prose, plausibility, and inference are not proof.
 
 | Verdict | Rule |
 | --- | --- |
-| FAIL | Confirmed error, unresolved finding, or missing proof established before expiry |
+| FAIL | Critical issue (material falsehood or missing required proof before expiry) or unresolved prior finding |
 | IN_PROGRESS | Parent pauses or asks the user; list remaining work |
 | PASS | Findings must be empty |
 
 - With transcript unread or proof blocked, each `NEW` needs verified `kind:"finding"`
   proof with identical `evidence` (e.g. a log showing a test was skipped). Keep unverified claims blocked.
-- `advisories`: minor slips and checks left unfinished at the runtime deadline.
+- Record high, low and nit issues only in `advisories`, along with unfinished checks at expiry.
 - Disclose residual risk for `blocked` proof. It may still PASS.
 
 ### 6. Write dossier
 
-Revalidate the transcript boundary before delivery. Apply deadline policy if unfinished;
-confirmed contradictions or wrong-parent evidence still block.
+Recheck the transcript boundary. At expiry, material contradictions and wrong-parent evidence still block.
 Write only `dossier_path`; include required `history_review`/`reflection_review`.
 
 ```json

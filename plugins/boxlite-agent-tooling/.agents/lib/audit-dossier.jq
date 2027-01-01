@@ -1,5 +1,21 @@
 # Shared candidate checks; persistence and live authorization remain with callers.
 include "audit-reconciliation";
+def audit_advisories_valid:
+  all(.advisories[]?; test("\\A\\s*critical\\s*:"; "i") | not);
+
+# Preserve a prior high blocker only while its original ID remains unresolved.
+# The auditor must correct a misplaced label. Validation cannot issue a PASS.
+def audit_dossier_check_severity($registry):
+  [.history_review.dispositions[]? | select(.status | IN("open","not_assessed")) | .id] as $open |
+  [$registry[] | select(.severity == "high" and (.id | IN($open[]))) | .id] as $prior |
+  if (audit_advisories_valid | not) then error("critical issues cannot be advisories")
+  elif any(.history_review.findings[]?; .severity == "high" and (.id | IN($prior[]) | not))
+    or (.verdict == "FAIL" and
+      (any(.findings[]?; test("\\A\\s*(low|nit)\\s*:"; "i"))
+       or ([.findings[]? | select(test("\\A\\s*high\\s*:"; "i"))] | length) > ($prior | length)))
+  then error("put new high, low and nit issues in advisories only, outside blocking history")
+  else . end;
+
 def audit_dossier_normalize_git:
   def exact_keys($wanted): (keys | sort) == ($wanted | sort);
   def bounded_line($bytes):
@@ -31,16 +47,17 @@ def audit_dossier_normalize_git:
      and all(.[0].findings[]; bounded_line(1024))
      and (.[0].advisories | type) == "array" and (.[0].advisories | length) <= 32
      and all(.[0].advisories[]; bounded_line(1024))
+     and (.[0] | audit_advisories_valid)
   then .[0] else empty end;
 
 # Input is the captured state. The same request is recorded by the parent or
 # evaluated only in memory by the candidate validator.
 def audit_dossier_record_request($payload; $id):
   . as $state |
-  (if .context.gate == "verdict" then $payload else
-    $payload |
-    if .reflection_review == null then del(.reflection_review) else . end
-  end) as $dossier |
+  ($payload
+    | if $state.attempts[-1].outcome == null then audit_dossier_check_severity($state.registry) else . end
+    | if $state.context.gate != "verdict" and .reflection_review == null then del(.reflection_review) else . end
+  ) as $dossier |
   .attempts[-1].input.binding as $binding |
   if ($payload | has("deadline_review")) then error("deadline metadata is runtime-owned")
   elif $id == "" or $id != .attempts[-1].id or $dossier.history_review.attempt_id != $id

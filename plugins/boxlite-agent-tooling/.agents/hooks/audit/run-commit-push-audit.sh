@@ -176,6 +176,7 @@ mkdir -p "$(dirname "$audit_file")"
 branch="$(git -C "$repo_root" branch --show-current 2>/dev/null || echo '?')"
 head="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || echo '?')"
 findings=()
+subject_notes=""
 bound_commit_subject=""
 bound_commit_subject_hash=""
 
@@ -207,6 +208,14 @@ add_finding() {
   findings+=("$1")
 }
 
+# Keep one redacted line per rule, even for a push with many commits.
+add_subject_advisory() {
+  local note="high: $1"
+  [[ "$subject_notes" != *"$note"* ]] || return 0
+  subject_notes="${subject_notes:+$subject_notes$'\n'}$note"
+  printf '  ~ %s\n' "$note" >&2
+}
+
 findings_json() {
   if (( ${#findings[@]} == 0 )); then
     printf '[]'
@@ -216,9 +225,7 @@ findings_json() {
 }
 
 write_audit() {
-  # $3 is the non-blocking channel. The local precheck has nothing to put there — every
-  # check it runs is blocking by nature — so it defaults to empty.
-  local verdict="$1" findings_payload="$2" advisories_payload="${3:-[]}" identity
+  local verdict="$1" findings_payload="$2" identity
   identity="$(jq -nc \
     --arg branch "$branch" \
     --arg head "$head" \
@@ -228,9 +235,9 @@ write_audit() {
     --arg commit_subject_hash "$bound_commit_subject_hash" \
     --arg verdict "$verdict" \
     --argjson findings "$findings_payload" \
-    --argjson advisories "$advisories_payload" \
+    --arg notes "$subject_notes" \
     --argjson api_source "$api_source" \
-    '{branch:$branch, head:$head, command_kind:$command_kind, diff_hash:$diff_hash, command_hash:$command_hash, commit_subject_hash:$commit_subject_hash, verdict:$verdict, findings:$findings, advisories:$advisories}
+    '{branch:$branch, head:$head, command_kind:$command_kind, diff_hash:$diff_hash, command_hash:$command_hash, commit_subject_hash:$commit_subject_hash, verdict:$verdict, findings:$findings, advisories:($notes | split("\n"))}
      + if $api_source == null then {} else {api_source:$api_source} end' \
     | verdict_audit_write_atomic_identity "$audit_file")" || {
       printf 'run-commit-push-audit: could not publish audit state safely.\n' >&2
@@ -363,7 +370,7 @@ read_commit_subject_file_bounded() {  # regular message file
     exit 1 if index($subject, "\0") >= 0;
     my $newline = index($subject, "\n");
     $subject = substr($subject, 0, $newline) if $newline >= 0;
-    $subject = substr($subject, 0, $max) if length($subject) > $max;
+    exit 1 if length($subject) > $max;
     print $subject;
   ' "$message_file" "$commit_subject_read_max_bytes"
 }
@@ -451,8 +458,8 @@ run_local_checks() {  # private raw audit snapshot
   findings=()
   case "$kind" in
     commit)
-      commit_push_check_diff "$diff_file"
-      commit_push_check_subject "$bound_commit_subject" "Commit"
+      commit_push_check_diff "$diff_file" "$bound_commit_subject"
+      commit_push_check_subject "$bound_commit_subject" Commit add_subject_advisory
       ;;
     push)
       if [[ ! "$push_diff_hash_from_command" =~ ^[0-9a-f]{64}$ ]]; then
@@ -462,11 +469,11 @@ run_local_checks() {  # private raw audit snapshot
       commit_push_check_diff "$diff_file"
       if [[ "$push_diff_hash_from_command" =~ ^[0-9a-f]{64}$ ]]; then
         while IFS= read -r subject; do
-          commit_push_check_subject "$subject" "Push"
+          commit_push_check_subject "$subject" Push add_subject_advisory
         done < <(sed -n 's/^commit-subject [0-9a-f][0-9a-f]* //p' "$diff_file")
       else
         while IFS= read -r subject; do
-          commit_push_check_subject "$subject" "Push"
+          commit_push_check_subject "$subject" Push add_subject_advisory
         done < <(git -C "$repo_root" log origin/main..HEAD --format=%s 2>/dev/null || git -C "$repo_root" log -1 --format=%s)
       fi
       ;;
@@ -813,9 +820,12 @@ normalize_agentic_output() {
   if [[ -z "${raw_json//[[:space:]]/}" ]]; then
     write_fail "Internal: Codex audit produced no output at all; the auditor exited without writing a result, so check its process limits and CLI availability rather than its answer"
   fi
-  normalized_output="$(printf '%s' "$raw_json" | jq -ecs -L "$tooling_root/.agents/lib" '
+  # Validate the independent report before appending local notes. The snapshot
+  # retains both style checks even when all 32 advisory slots are occupied.
+  normalized_output="$(printf '%s' "$raw_json" | jq -ecs -L "$tooling_root/.agents/lib" --arg notes "$subject_notes" '
     include "audit-dossier";
     audit_dossier_normalize_git | with_entries(select(.value != null))
+    | .advisories |= ((. + (($notes | split("\n")) - .))[:32])
   ' 2>/dev/null || true)"
   if [[ -z "$normalized_output" ]]; then
     write_fail "Internal: Codex audit returned malformed JSON"
@@ -865,7 +875,8 @@ normalize_agentic_output() {
   published_audit_identity="$identity"
   audit_execution_outcome="$audit_verdict"
   printf 'codex audit %s: %s\n' "$kind" "$audit_verdict"
-  printf '%s' "$normalized_output" | jq -r '.advisories[]? | "  ~ " + .' >&2
+  printf '%s' "$normalized_output" | jq -r --arg notes "$subject_notes" \
+    '(.advisories - ($notes | split("\n")))[] | "  ~ " + .' >&2
   if [[ "$audit_verdict" == "FAIL" ]]; then
     printf '%s' "$normalized_output" | jq -r '.findings[]' >&2
     exit 1
@@ -1159,9 +1170,10 @@ prepare_audit_history() {  # sanitized evidence file; needs investigation_deadli
     || write_fail "Audit history requires recovery; inspect the reported state path and .agents/prompts/audit/audit-reflection.md"
   history_input="$(jq -nc --arg branch "$branch" --arg head "$head" --arg kind "$kind" \
     --arg diff "$diff_hash" --arg command "$command_hash" --arg subject "$bound_commit_subject_hash" \
-    --argjson deadline "$investigation_deadline" --rawfile evidence "$evidence_file" \
+    --argjson deadline "$investigation_deadline" --rawfile evidence "$evidence_file" --arg notes "$subject_notes" \
     '{binding:{branch:$branch,head:$head,command_kind:$kind,
-      diff_hash:$diff,command_hash:$command,commit_subject_hash:$subject},snapshot:{evidence:$evidence},deadline:$deadline}')"
+      diff_hash:$diff,command_hash:$command,commit_subject_hash:$subject},
+      snapshot:{evidence:(if $notes == "" then $evidence else $notes + "\n" + $evidence end)},deadline:$deadline}')"
   history_id="$$-$(date +%s)-${RANDOM:-0}"
   history_request="$(audit_reflection_gate "$reflection_context" prepare "$history_id" "$history_input")" \
     || write_fail "Audit history requires recovery; inspect the reported state path and .agents/prompts/audit/audit-reflection.md"

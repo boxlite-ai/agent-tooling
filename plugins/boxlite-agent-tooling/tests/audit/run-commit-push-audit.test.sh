@@ -50,10 +50,7 @@ with_deadline() { # seconds command [args...]
 command -v jq >/dev/null 2>&1 || { printf 'jq is required\n' >&2; exit 2; }
 SYSTEM_GIT="$(command -v git)"
 
-# The subject has to satisfy the producer's OWN local pre-checks. run_agentic_audit
-# calls run_local_checks first and short-circuits to FAIL on any finding, so a subject
-# that breaks the Conventional Commit rule never reaches the auditor these tests are
-# about — and every assertion below would pass for the wrong reason.
+# Keep unrelated cases free of subject advisories.
 SUBJ='test(hooks): cover the audit producer'
 CMD="git commit -m '$SUBJ'"
 
@@ -385,7 +382,7 @@ run_resource_case() {  # repo, mode, configured timeout, outer deadline
 }
 
 # Run the producer and echo the dossier it left behind ("" when it wrote none).
-audit() {  # $1 = repo, $2 = fake auditor output, [$3 = mode], [$4 = command]
+audit() {  # repo, fake auditor output, [mode], [command], [operation]
   local repo="$1" out="$2" mode="${3:-agentic}" target_command="${4:-$CMD}" real_mktemp
   local counter="$repo/.git/test-epoch-counter" run scope=""
   run="$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))"
@@ -418,7 +415,7 @@ audit() {  # $1 = repo, $2 = fake auditor output, [$3 = mode], [$4 = command]
       CODEX_FAKE_MUTATE_CONTENT="${CODEX_FAKE_MUTATE_CONTENT:-}" \
       CODEX_FAKE_MUTATE_API="${CODEX_FAKE_MUTATE_API:-}" \
       CODEX_COMMIT_PUSH_AUDIT_MODE="$mode" \
-      bash "$repo/.agents/hooks/audit/run-commit-push-audit.sh" commit "$target_command" \
+      bash "$repo/.agents/hooks/audit/run-commit-push-audit.sh" "${5:-commit}" "$target_command" \
   ) >/dev/null 2>&1
   cat "$repo/.agents/state/last-audit.json" 2>/dev/null || true
 }
@@ -1378,7 +1375,7 @@ huge_subject_out="$(BASH_ENV="$R_HUGE_SUBJECT/bin/subject-read-guard.bash" \
 huge_subject_unbounded=no
 [[ ! -e "$R_HUGE_SUBJECT/unbounded-subject-read" ]] || huge_subject_unbounded=yes
 if [[ "$(verdict_of "$huge_subject_out")" == FAIL ]] \
-   && [[ "$(finding_of "$huge_subject_out")" == *'subject exceeds 72 characters'* ]] \
+   && [[ "$(finding_of "$huge_subject_out")" == *'unavailable'* ]] \
    && [[ "$huge_subject_unbounded" == no ]]; then
   ok "newline-free -F subject is rejected through a bounded read"
 else
@@ -1609,14 +1606,14 @@ fi
 
 echo
 echo "## Push context is read from stable regular-file snapshots"
-setup_push_context() { # repo -> prints synthetic command
+setup_push_context() { # repo [subject] -> prints synthetic command
   local repo="$1" context_dir diff_file meta_file pushed_hash command command_hash zeros
   context_dir="$(git -C "$repo" rev-parse --git-path codex-audit)"
   [[ "$context_dir" != /* ]] && context_dir="$repo/$context_dir"
   mkdir -p "$context_dir"
   diff_file="$context_dir/last-push-audit-context.diff"
   meta_file="$context_dir/last-push-audit-context.json"
-  printf 'commit-subject %040d test(hooks): stable push context\n' 1 > "$diff_file"
+  printf 'commit-subject %040d %s\n' 1 "${2:-test(hooks): stable push context}" > "$diff_file"
   printf 'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-base\n+change\n' >> "$diff_file"
   pushed_hash="$(shasum -a 256 < "$diff_file" | awk '{print $1}')"
   zeros="$(printf '%064d' 0)"
@@ -1636,6 +1633,82 @@ run_push_local() { # repo command
       bash "$1/.agents/hooks/audit/run-commit-push-audit.sh" push "$2" \
       >/dev/null 2>&1 )
 }
+
+echo "## Subject style is advisory even before headless review"
+style_subject="$(printf '%073d' 0)"
+for mode in local agentic; do
+  for operation in commit push; do
+    style_repo="$(setup)"; install_stub "$style_repo"
+    style_command="git commit -m '$style_subject'"
+    if [[ "$operation" == push ]]; then
+      style_command="$(setup_push_context "$style_repo" "$style_subject")"
+    fi
+    style_output="$(bound_output_for "$style_repo" "$style_command" "$style_subject" PASS '[]' |
+      jq --arg kind "$operation" --arg pushed "${style_command##*pushed_diff_sha256=}" '
+        .advisories=["low: preserve auditor note"] |
+        if $kind == "push" then .command_kind=$kind | .diff_hash=$pushed | .commit_subject_hash="" else . end')"
+    style_result="$(audit "$style_repo" "$style_output" "$mode" "$style_command" "$operation")"
+    if jq -e --arg mode "$mode" '
+        .verdict == "PASS" and .findings == [] and
+        ([.advisories[] | select(startswith("high:"))] |
+          length == 2 and any(contains("subject exceeds 72 characters")) and
+          any(contains("subject is not Conventional Commit format"))) and
+        ($mode == "local" or (.advisories | index("low: preserve auditor note") != null))
+      ' <<<"$style_result" >/dev/null &&
+      { [[ "$mode" == local ]] || jq -e --argjson report "$style_result" '
+          .registry == [] and .attempts[-1].outcome.evidence.advisories == $report.advisories
+        ' "$style_repo"/.agents/state/audit-history-*.json >/dev/null; }; then
+      ok "$mode $operation preserves both high subject advisories and auditor notes"
+    else
+      bad "$mode $operation subject style (verdict=$(verdict_of "$style_result") finding=$(finding_of "$style_result"))"
+    fi
+    rm -rf "$style_repo"
+  done
+
+  secret_repo="$(setup)"; install_stub "$secret_repo"
+  secret_token="ghp_$(printf '%020d' 0)"
+  secret_subject="test: redact $secret_token"
+  secret_command="git commit -m '$secret_subject'"
+  secret_output="$(bound_output_for "$secret_repo" "$secret_command" "$secret_subject" PASS '[]')"
+  secret_result="$(audit "$secret_repo" "$secret_output" "$mode" "$secret_command")"
+  if jq -e --arg token "$secret_token" '
+      .verdict == "FAIL" and any(.findings[]; contains("secret")) and
+      all(.findings[], .advisories[]; contains($token) | not)' <<<"$secret_result" >/dev/null &&
+      [[ ! -e "$secret_repo/prompt.txt" ]]; then
+    ok "$mode secret-like inline subject blocks before disclosure"
+  else
+    bad "$mode secret-like inline subject escaped the local check (verdict=$(verdict_of "$secret_result"))"
+  fi
+  rm -rf "$secret_repo"
+done
+
+style_repo="$(setup)"; install_stub "$style_repo"
+style_command="git commit -m '$style_subject'"
+critical_output="$(bound_output_for "$style_repo" "$style_command" "$style_subject" FAIL \
+  '["critical: unsafe write"]' | jq '.advisories=["low: keep this note"]')"
+mixed="$(audit "$style_repo" "$critical_output" agentic "$style_command")"
+if jq -e '.verdict == "FAIL" and .findings == ["critical: unsafe write"] and
+    (.advisories | index("low: keep this note") != null) and
+    ([.advisories[] | select(startswith("high:"))] | length) == 2' <<<"$mixed" >/dev/null; then
+  ok "critical auditor finding blocks with local and independent notes intact"
+else
+  bad "critical auditor finding or subject advisories lost"
+fi
+full_output="$(bound_output_for "$style_repo" "$style_command" "$style_subject" PASS '[]' |
+  jq '.advisories=[range(32) | "low: note \(.)"]')"
+full_report="$(audit "$style_repo" "$full_output" agentic "$style_command")"
+if jq -e --argjson original "$full_output" '
+    .verdict == "PASS" and .advisories == $original.advisories' <<<"$full_report" >/dev/null &&
+    jq -es --argjson original "$full_output" '
+      any(.[].attempts[-1]; .outcome.evidence.advisories == $original.advisories and
+        (.input.snapshot.evidence | contains("subject exceeds 72 characters") and
+          contains("subject is not Conventional Commit format")))' \
+      "$style_repo"/.agents/state/audit-history-*.json >/dev/null; then
+  ok "32 independent advisories survive with local notes in saved evidence"
+else
+  bad "full advisory array or local evidence lost"
+fi
+rm -rf "$style_repo"
 
 R_PUSH_BASE="$(setup)"
 push_command="$(setup_push_context "$R_PUSH_BASE")"

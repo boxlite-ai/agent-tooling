@@ -54,10 +54,10 @@ Compute SHA-256 for the exact diff bytes and command string.
    candidate and, when defect proof applies, the fully reverted baseline; sandbox
    limitations do not prove test failures.
 
-5. Judge commit subjects against CONTRIBUTING.md: the exact command's, or for push only
-   `commit-subject ` lines in the verified context. Block invalid `type(scope): summary`,
-   over 72 characters, process/AI narrative, pasted logs, or secrets; tool-generated
-   CodeRabbit summaries pass.
+5. Check the exact commit subject or verified push `commit-subject ` lines against
+   CONTRIBUTING.md, allowing tool-generated CodeRabbit summaries.
+   Secrets are critical. Record style violations as high advisories
+   (invalid `type(scope): summary`, over 72 characters, process/AI narrative or pasted logs).
 
 6. Require embedded `commit-push-criteria.md` rules,
    except a `Referee` task, whose rules replace steps 3–6 and the verdict.
@@ -74,8 +74,8 @@ Compute SHA-256 for the exact diff bytes and command string.
      "command_hash": "<sha256>",
      "commit_subject_hash": "<sha256 or empty>",
      "verdict": "PASS" | "FAIL",
-     "findings": ["<one-line critical or high entry>"],
-     "advisories": ["<one-line low or nit entry>"]
+     "findings": ["<one-line critical entry>"],
+     "advisories": ["<one-line high, low or nit entry>"]
    }
    ```
 

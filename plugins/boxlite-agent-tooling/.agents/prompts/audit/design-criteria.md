@@ -23,16 +23,16 @@ description: Pre-code design audit.
 
 Format: `<severity>: <check>: <gap>. Evidence: <quote+URL | file:line | probe>. Pass if: <condition>`
 
-- `findings`: critical (bypass, unsafe), high (changes decision, scope or verdict).
-- `advisories`: low, nit.
-- At runtime deadline, apply deadline-policy.md; unchecked checks are advisories.
-- Return one verdict JSON object on the owned completion channel; never invoke a recorder.
+- New `findings`: critical only (bypass, unsafe).
+- `advisories`: high (changes decision or scope), low, nit.
+- At expiry apply deadline-policy.md. Record unfinished checks as advisories.
+- Return one JSON verdict on the owned completion channel. Never invoke a recorder.
 
 ## `prior_findings`
 
 When present, check them first:
 
 - Close one when its Pass if holds or it is rejected with reasons.
-- Re-record each open one verbatim.
+- Repeat open findings verbatim in `findings`, including high.
 - Never re-raise one starting with `overruled:`.
 - A FAIL then needs an open one, a gap in a changed section, or a late defect marked `missed earlier: <coverage gap>`.

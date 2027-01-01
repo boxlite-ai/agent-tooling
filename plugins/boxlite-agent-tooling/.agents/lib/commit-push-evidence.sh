@@ -2,22 +2,23 @@
 # Shared complete-source checks and push formatting; callers own findings and snapshots.
 # shellcheck disable=SC2154 # Callers supply kind and tooling_root; add_finding owns findings.
 
-commit_push_check_subject() {
-  local subject="$1" context="$2"
+# Pre-push keeps full evidence on any defect. The runner reports style separately.
+commit_push_check_subject() {  # subject context [style callback]
+  local subject="$1" context="$2" report_style="${3:-add_finding}"
   local conventional='^[a-z]+(\([^)]+\))?:[[:space:]][^[:space:]].+'
   if [[ -z "$subject" ]]; then
     add_finding "$context: commit subject unavailable to local audit; use -m/--message, a readable -F/--file, or audit at push"
     return
   fi
   if (( ${#subject} > 72 )); then
-    add_finding "$context: subject exceeds 72 characters"
+    "$report_style" "$context: subject exceeds 72 characters"
   fi
   if [[ ! "$subject" =~ $conventional ]]; then
-    add_finding "$context: subject is not Conventional Commit format"
+    "$report_style" "$context: subject is not Conventional Commit format"
   fi
 }
 
-commit_push_check_diff() {  # private raw audit snapshot
+commit_push_check_diff() {  # raw audit snapshot [commit subject absent from the diff]
   local diff_file="$1"
   local openai_live_pattern="sk-"
   openai_live_pattern+="live"
@@ -36,6 +37,9 @@ commit_push_check_diff() {  # private raw audit snapshot
   fi
   if grep -qE "(^|\\+).*${secret_pattern}" "$diff_file"; then
     add_finding "Security: diff appears to contain a secret-like token"
+  fi
+  if [[ "${2:-}" =~ $secret_pattern ]]; then
+    add_finding "Security: commit subject appears to contain a secret-like token"
   fi
   if grep -qE '^diff --git a/.*\.pr-reviewed\.json b/.*\.pr-reviewed\.json$' \
       "$diff_file"; then

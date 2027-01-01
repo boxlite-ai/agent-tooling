@@ -27,7 +27,18 @@ An audit record without loop fields fails closed.
 - Notion child blocks fail closed; native block structure prevents literal text forging headings; design length has no total-word cap.
 - Missing/stale authority names the auditor route; fresh PASS also waits for advice; changed content requires review again.
 - Standalone `verdict` and `advice` submissions exit 2 with a diagnostic on stderr and cannot authorize edits.
-- Critical/high gaps FAIL. Low/nit gaps remain advisory. Each round checks both standards and the outline.
+- Each round checks both standards and the outline. Only critical gaps open new blocking findings.
+
+### Advisory findings
+
+The design record stores high, low and nit issues in `advisories`. A high issue alone allows PASS and the usual advisor review.
+For example, a missing comparison example stays visible without another design revision.
+
+An unsafe bypass in the same report causes FAIL. Only blocking findings enter `prior_findings` for the next audit.
+For the same design URL, the auditor repeats each unresolved earlier finding verbatim, including an earlier high finding.
+
+The recorder rejects a critical advisory, a new noncritical blocker or an open finding moved into advisories.
+The auditor owns the verdict and must correct inconsistent reports.
 
 ### Audit task inputs
 
@@ -130,7 +141,7 @@ Recorded advice opens the edit gate without a human wait.
 
 - The agent reports each advisory and advice item in its final reply and the PR.
 - An item changes the design only after the human accepts it.
-- An item that would change the design's approach or scope is the exception: the agent asks before coding.
+- Only advice from the advisor that would change the approach or scope requires asking before coding.
 
 ### Stage progression
 
@@ -259,7 +270,8 @@ It is a fresh recheck of the open findings, never a verdict on the change.
 
 ### Commit and push forced continuation
 
-A stuck loop whose open findings are all `high` lets the commit or push through as `UNRESOLVED` ([design #563](https://github.com/boxlite-ai/agent-tooling/issues/563)).
+A stuck loop whose earlier open findings are all `high` lets the commit or push through as `UNRESOLVED` ([design #563](https://github.com/boxlite-ai/agent-tooling/issues/563)).
+New high advisories never enter this loop.
 It is never a PASS; the findings go to a ledger instead of a question.
 
 | Rule | Behavior |

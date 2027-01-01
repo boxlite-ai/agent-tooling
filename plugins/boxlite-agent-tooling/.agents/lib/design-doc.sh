@@ -364,13 +364,20 @@ _design_doc_audit_write() { # verdict path, root, branch, URL, live SHA-256, ver
     verdict="$(jq -c --argjson deadline "$design_worker_deadline" 'if now >= $deadline
       then .deadline_review={deadline:$deadline,recorded_at:(now|floor)} else . end' <<<"$verdict")" || return 1
   fi
-  _design_doc_audit_update "$1" "$2" "$3" "$4" "$5" \
-    'da_record($argument | fromjson; $url; $digest)' "$verdict"
+  # Prior findings keep their blocking status only for the same design and exact line.
+  _design_doc_audit_update "$1" "$2" "$3" "$4" "$5" '
+    ($argument | fromjson) as $v
+    | (if .url == $url then da_open_findings else [] end) as $open
+    | if any(($v.findings - $open)[]; test("\\A\\s*(high|low|nit)\\s*:"; "i"))
+      then error("put new high, low and nit entries in advisories")
+      elif any($v.advisories[]; . as $line | $open | index($line) != null)
+      then error("an open finding cannot become an advisory")
+      else da_record($v; $url; $digest) end' "$verdict"
 }
 
 # Records an independent design auditor's verdict for the live content it reviewed.
-# stdin: one {content_sha256, verdict, findings, advisories} object. Critical and high
-# gaps are findings and FAIL; advisories (low, nit) never do. advisories may be omitted.
+# stdin: one {content_sha256, verdict, findings, advisories} object.
+# Only critical gaps and open prior findings block. Advisories may be omitted.
 design_doc_audit_record() { # working directory -> verified URL
   local input verdict
   input="$(head -c 65537)"
@@ -380,14 +387,14 @@ design_doc_audit_record() { # working directory -> verified URL
     select(type == "object" and (keys - ["advisories"]) == ["content_sha256","findings","verdict"]
       and (.content_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
       and (.findings | dr_lines("findings")) and ((.advisories // []) | dr_lines("advisories"))
-      and all((.advisories // [])[]; test("\\A\\s*(critical|high)\\s*:"; "i") | not)
+      and all((.advisories // [])[]; test("\\A\\s*critical\\s*:"; "i") | not)
       and ((.verdict == "PASS" and (.findings | length) == 0)
         or (.verdict == "FAIL" and (.findings | length) > 0)))
     | .advisories //= []' <<<"$input" 2>&1)" || {
     if [[ "$verdict" == *'): design-result: '* ]]; then
       _design_doc_error "${verdict#*): design-result: }"; return 1
     fi
-    _design_doc_error 'audit verdict must be one {content_sha256, verdict, findings, advisories} object: PASS without findings, FAIL with one-line findings, and no critical or high advisories'
+    _design_doc_error 'audit verdict must be one {content_sha256, verdict, findings, advisories} object: PASS without findings, FAIL with one-line findings, and no critical advisories'
     return 1
   }
   design_doc_binding verdict "$1" "$verdict"

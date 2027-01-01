@@ -54,3 +54,9 @@ run || exit 1
 SH
 chmod +x "$fixture_cli"
 export DESIGN_FIXTURE_PLUGIN="$plugin" DESIGN_FIXTURE_BIN="$fixture_bin"
+
+seed_legacy_high() {
+  local state="$scratch/repo/.git/agent-tooling-design-audit.json"
+  jq -e -L "$plugin/.agents/lib" -f "$plugin/tests/design/fixtures/legacy-high.jq" "$state" \
+    > "$scratch/legacy.json" && mv "$scratch/legacy.json" "$state" || exit 1
+}

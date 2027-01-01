@@ -156,12 +156,17 @@ Manifests set `BOXLITE_HOOK_HOST` ([variables](#configuration)); [provider selec
 | Network | Allowed, for the authenticated design reader. |
 | Commit tests | Reconstruct the captured index tree, even when working files differ. |
 | Push tests | Use the validated context's new commit trees. |
+| Subject style | Record nonconventional subjects and subjects over 72 characters as high advisories, once per rule. |
+| Subject safety | Block missing or secret-like subjects. Reject a message file whose first line exceeds the 1,025-byte read limit. |
 | Publication | Recheck the index tree; reject an answer malformed or bound to another branch, HEAD, diff, command, or subject. |
 | `mktemp` | Default calls use a private scratch adapter, because Darwin can ignore `TMPDIR`; explicit templates keep host behavior. |
 | `PATH` | Each shell command prepends the private bin directory, so login-shell ordering cannot pick the system default. |
 | Design reader | Run `design-doc.sh show <repo-root>` from scratch; the target still checks its worktree and branch binding. |
 | Test evidence | Host receipts, complete native execution records, or safe reruns must establish the tested tree and command completion. |
 | Parent identity | Hints support transcript discovery; missing execution proof still blocks approval. |
+
+The runner saves local style notes in the history snapshot and appends them to the auditor's report when space remains.
+For example, if the auditor supplies 32 advisories, the report keeps all 32 and the snapshot retains the style notes.
 
 The commit/push gate prints this command for hosts it cannot identify:
 
