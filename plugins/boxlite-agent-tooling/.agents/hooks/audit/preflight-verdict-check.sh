@@ -8,15 +8,15 @@
 #
 # Flow (rungs and outcomes: .agents/hooks/audit/architecture.md#stop-gate-decisions):
 #   1. A fresh dossier matching branch, HEAD, tree, and generation decides: PASS and
-#      IN_PROGRESS allow once; FAIL blocks with findings and is kept, so unchanged
-#      retries reuse it. A stale or mismatched dossier is discarded, never a block.
-#   2. A runner already auditing this session's request lets the turn end; its verdict
-#      gates the next turn end.
+#      IN_PROGRESS allow once. FAIL blocks until the reply changes or the
+#      sole missing native record arrives. Discard stale or mismatched dossiers.
+#   2. A live runner with no dossier lets the turn end. An in-progress
+#      replacement keeps the original failure blocking.
 #   3. Otherwise triage the turn, cheapest first: harness-only text allows; a
 #      line-level assertion audits; anything else asks a fast model (static patterns
 #      when none answers). A trust-dependent conclusion runs the independent audit
 #      inside this Stop and re-enters this validator; NO allows with a human-only note.
-#   4. A message already judged is never judged twice (flush-race guard).
+#   4. Skip duplicate messages with unchanged evidence (flush-race guard).
 #
 # Tiers that skip the model are latency work only: neither loosens the gate. The
 # tree hash binds the dossier to the full working tree through a throwaway index, so
@@ -490,7 +490,7 @@ start_decision_lease() {
   decision_lease_status_file="${audit_decision_mutex_file}.status-$$-${RANDOM:-0}"
   rm -f "$decision_lease_status_file"
   perl -MFcntl=:DEFAULT,:flock -e '
-    my ($mutex_path, $status_path, $parent) = @ARGV;
+    my ($decision_path, $audit_path, $status_path, $parent) = @ARGV;
     sub report {
       my ($value) = @_;
       sysopen(my $status, $status_path, O_WRONLY | O_CREAT | O_EXCL, 0600)
@@ -499,30 +499,29 @@ start_decision_lease() {
       close($status);
     }
     $SIG{ALRM} = sub { report("error") if !-e $status_path; exit 2 };
+    sub hold {
+      my ($path, $mode) = @_;
+      return if lstat($path) && -l _;
+      my $flags = O_RDWR | O_CREAT | O_APPEND | O_NONBLOCK;
+      $flags |= Fcntl::O_NOFOLLOW() if defined &Fcntl::O_NOFOLLOW;
+      sysopen(my $mutex, $path, $flags, 0600) or return;
+      for my $step (0, 1) {
+        my @opened = stat($mutex);
+        my @named = lstat($path);
+        return unless @opened && @named && -f $mutex && $opened[3] == 1
+          && $opened[0] == $named[0] && $opened[1] == $named[1];
+        return $mutex if $step;
+        flock($mutex, $mode) or return;
+      }
+    }
     alarm 2;
-    exit 2 if lstat($mutex_path) && -l _;
-    my $flags = O_RDWR | O_CREAT | O_APPEND | O_NONBLOCK;
-    $flags |= Fcntl::O_NOFOLLOW() if defined &Fcntl::O_NOFOLLOW;
-    sysopen(my $mutex, $mutex_path, $flags, 0600) or do { report("error"); exit 2 };
-    my @opened = stat($mutex);
-    my @named = lstat($mutex_path);
-    if (!@opened || !@named || !-f $mutex || $opened[3] != 1
-        || $opened[0] != $named[0] || $opened[1] != $named[1]) {
-      report("error");
-      exit 2;
-    }
-    flock($mutex, LOCK_EX) or do { report("error"); exit 2 };
-    @opened = stat($mutex);
-    @named = lstat($mutex_path);
-    if (!@opened || !@named || !-f $mutex || $opened[3] != 1
-        || $opened[0] != $named[0] || $opened[1] != $named[1]) {
-      report("error");
-      exit 2;
-    }
+    my $decision = hold($decision_path, LOCK_EX) or do { report("error"); exit 2 };
+    # Never hide a retained failure or read a provisional replacement.
+    my $reader = hold($audit_path, LOCK_SH | LOCK_NB) or do { report("busy"); exit 2 };
     alarm 0;
     report("ok");
     select(undef, undef, undef, 0.05) while getppid() == $parent;
-  ' "$audit_decision_mutex_file" "$decision_lease_status_file" "$parent" &
+  ' "$audit_decision_mutex_file" "$audit_mutex_file" "$decision_lease_status_file" "$parent" &
   decision_lease_pid=$!
   while (( i < 250 )); do
     if status="$(verdict_audit_read_single_record \
@@ -675,12 +674,14 @@ AUDIT_TRANSCRIPT_SOURCE_PATH=""
 AUDIT_TRANSCRIPT_REFRESHABLE=false
 AUDIT_TRANSCRIPT_SOURCE_KIND="transcript"
 AUDIT_TRANSCRIPT_PREFIX=""
+AUDIT_TRANSCRIPT_BODY=""
+AUDIT_NATIVE_START=""
 identify_final_message() {
   FINAL_ID="cksum-$(printf '%s' "$FINAL_TEXT" | cksum | tr ' \t' '--')"
 }
 extract_final_message() {
   FINAL_ID=""; FINAL_TEXT=""; FINAL_SOURCE=""
-  if [[ -n "$transcript_path" && -r "$transcript_path" ]]; then
+  if [[ -n "$transcript_path" && -n "$AUDIT_TRANSCRIPT_BODY" ]]; then
     if [[ -n "${VERDICT_EXTRACTOR_CMD:-}" ]]; then
       FINAL_TEXT="$PREEXTRACTED_FINAL_TEXT"
     else
@@ -690,7 +691,7 @@ extract_final_message() {
         select(length == 1 and .[0].type? == "verdict_final_turn_snapshot"
                and (.[0].records? | type) == "array")
         | [.[0].records[] | select(.kind? == "assistant") | [.texts[]? | strings] | join("")]
-        | join("\n\n")' "$transcript_path" 2>/dev/null || true)"
+        | join("\n\n")' <<<"$AUDIT_TRANSCRIPT_BODY" 2>/dev/null || true)"
     fi
   fi
   [[ -n "$FINAL_TEXT" ]] || return 0
@@ -734,7 +735,7 @@ transcript_had_content=false
 resolve_final_message() {
   extract_final_message
   transcript_had_content=false
-  [[ -n "$transcript_path" && -s "$transcript_path" ]] && transcript_had_content=true
+  [[ -n "$transcript_path" && -n "$AUDIT_TRANSCRIPT_BODY" ]] && transcript_had_content=true
   # Two reasons to re-read: no text yet, or a snapshot that came back unusable. The
   # second is the live-transcript race above — a hollow snapshot reads downstream as
   # "evidence incomplete" and forces a FAIL dossier the turn never earned, while the
@@ -1482,6 +1483,12 @@ park_retained_dossier() {
   fi
 }
 
+# A concurrent Stop may replace the session file. Match and retry from our own capture.
+publish_transcript_snapshot() {
+  publish_record_for_current_epoch "$payload_transcript_file" "$1" || return 1
+  AUDIT_TRANSCRIPT_BODY="$1"
+}
+
 write_payload_transcript() {
   local snapshot_body
   prompt_epoch_is_current || return 1
@@ -1491,7 +1498,7 @@ write_payload_transcript() {
   transcript_snapshot_truncated="$(printf '%s' "$snapshot_body" \
     | jq -r 'if .truncated == true then "true" else "false" end' \
       2>/dev/null || echo true)"
-  publish_record_for_current_epoch "$payload_transcript_file" "$snapshot_body"
+  publish_transcript_snapshot "$snapshot_body"
 }
 
 write_failed_transcript_snapshot() {
@@ -1499,7 +1506,7 @@ write_failed_transcript_snapshot() {
   snapshot_body="$(verdict_audit_failed_turn_snapshot \
     "$transcript_turn_max_bytes")" || return 1
   transcript_snapshot_truncated=true
-  publish_record_for_current_epoch "$payload_transcript_file" "$snapshot_body"
+  publish_transcript_snapshot "$snapshot_body"
 }
 
 # A failed extraction says nothing about the turn: the usual cause is that the read
@@ -1553,6 +1560,7 @@ prepare_audit_transcript() {
       snapshot_body="$(printf '%s' "${snapshot_state#*$'\n'}" \
         | verdict_audit_normalize_turn_snapshot "$transcript_turn_max_bytes")" || return 1
       [[ "$(printf '%s' "$snapshot_body" | jq -r '.truncated')" == true ]] || return 1
+      AUDIT_TRANSCRIPT_BODY="$snapshot_body"
       transcript_snapshot_truncated=true
       transcript_path="$payload_transcript_file"
       AUDIT_TRANSCRIPT_SOURCE_KIND="failed"
@@ -1652,16 +1660,16 @@ prepare_audit_transcript() {
       snapshot_body="${snapshot_state#*$'\n'}"
       cleanup_bounded_capture_destination \
         "$staged" "$staged_identity" 2>/dev/null || true
-      publish_record_for_current_epoch \
-        "$payload_transcript_file" "$snapshot_body" || return 1
+      publish_transcript_snapshot "$snapshot_body" || return 1
       # A complete first read can lose evidence too. Bind every nonempty
       # native capture before a refresh or the handoff to the auditor.
-      read -r AUDIT_TRANSCRIPT_SOURCE_KIND AUDIT_TRANSCRIPT_PREFIX < <(
+      read -r AUDIT_TRANSCRIPT_SOURCE_KIND AUDIT_TRANSCRIPT_PREFIX AUDIT_NATIVE_START < <(
         printf '%s' "$snapshot_body" | jq -er '
           [(if .truncated then "failed"
             elif .records[-1].source == "stop_payload" then "supplemented"
             else "transcript" end),
-           (if .source_bytes > 0 then "\(.source_bytes):\(.source_sha256)" else "" end)]
+           (if .source_bytes > 0 then "\(.source_bytes):\(.source_sha256)" else "" end),
+           (.native_range.start_byte // "")]
           | join(" ")'
       ) || return 1
       transcript_snapshot_truncated=false
@@ -1680,6 +1688,73 @@ prepare_audit_transcript() {
     fail_transcript_snapshot "$source_path" || return 1
   fi
   transcript_path="$payload_transcript_file"
+}
+
+# An unchanged reply can gain native evidence. Only the auditor can say that
+# its absence was the sole blocker. A native attempt cannot trigger this again.
+native_reply_arrived() {
+  local observed="$AUDIT_TRANSCRIPT_PREFIX" prior
+  [[ "$FINAL_SOURCE" == transcript && -n "$AUDIT_NATIVE_START" && -n "$observed" ]] || return 1
+  prior="$(jq -er --arg generation "$audit_generation" --arg id "$1" \
+      --argjson start "$AUDIT_NATIVE_START" --argjson limit "${observed%%:*}" '
+    .state
+    | [.registry[] | select(.status == "open" or .status == "not_assessed")] as $pending
+    | select(($pending | length) == 1 and $pending[0].status == "open"
+             and $pending[0].invariant == "native_reply_pending")
+    | .attempts[-1]
+    | select(.id == $id and .input.binding.generation == $generation
+             and .outcome.verdict == "FAIL" and (.outcome.evidence.findings | length) == 1)
+    | .input.snapshot.transcript[0]
+    | select(.truncated == false and .records[-1].source == "stop_payload"
+             and $start < .source_bytes and .source_bytes < $limit)
+    | "\(.source_bytes):\(.source_sha256)"' <<<"$2")" || return 1
+
+  # Re-entry already checked the captured prefix. A later Stop must prove
+  # the same append and keep the exact snapshot that matched this request.
+  if [[ -n "$reentry_prompt_epoch" && "${VERDICT_STOP_REENTRY_PREFIX:-}" == "$prior" ]]; then
+    return 0
+  fi
+  AUDIT_TRANSCRIPT_PREFIX="$prior"
+  prepare_audit_transcript "$AUDIT_TRANSCRIPT_SOURCE_PATH" refresh settled \
+    >/dev/null 2>&1 || return 1
+  [[ "$AUDIT_TRANSCRIPT_SOURCE_KIND" == transcript && "$AUDIT_TRANSCRIPT_PREFIX" == "$observed" ]]
+}
+
+# Stop holds both leases. An abandoned exchange can leave an uncommitted
+# result at the stable name and the previous FAIL in the runner's stage.
+# Never reconcile the new dossier on the dead runner's behalf.
+recover_interrupted_retry() {
+  local prior last stage saved restored
+  prior="$(jq -cS --arg generation "$audit_generation" '
+    .state.attempts as $runs | $runs[-1] as $last
+    | select($last.input.binding.generation == $generation and
+             ($last.outcome == null or $last.outcome.verdict == "ERROR"))
+    | [$runs[] | select(.outcome != null and .outcome.verdict != "ERROR")][-1]
+    | select(.input.binding == $last.input.binding and .outcome.verdict == "FAIL")
+    | .outcome | .evidence + {history_review}
+      + (if .reflection_review then {reflection_review} else {} end)' <<<"$history_state")" ||
+    block "Cannot verify the interrupted audit history."
+  [[ -n "$prior" ]] || return 0
+  last="$(jq -r '.state.attempts[-1].id' <<<"$history_state")"
+  if [[ "$(jq -cS . <<<"$verdict_json")" == "$prior" ]]; then
+    verdict_audit_restore_no_clobber "$dossier_quarantine" "$verdict_file" ||
+      block "Cannot restore the retained failure."
+  elif [[ "$history_id" == "$last" ]] &&
+       stage="$(verdict_audit_verified_path "$verdict_file" "$last")" &&
+       saved="$(verdict_audit_read_regular_state "$stage" 65536 json)" &&
+       restored="$(jq -cS . <<<"${saved#*$'\n'}")" && [[ "$restored" == "$prior" ]] &&
+       current_verdict_authority_matches &&
+       verdict_audit_restore_no_clobber "$stage" "$verdict_file"; then
+    retire_selected_dossier || true
+  else
+    verdict_audit_restore_no_clobber "$dossier_quarantine" "$verdict_file" || true
+    block "Cannot verify the retained failure after an interrupted retry."
+  fi
+  if jq -e .pending <<<"$history_state" >/dev/null; then
+    audit_reflection_gate "$reflection_context" error "$last" '"interrupted replacement audit"' >/dev/null ||
+      block "Cannot record the interrupted replacement audit."
+  fi
+  block "The replacement audit did not complete. The prior failure still blocks this reply."
 }
 
 block_audit_infrastructure_failure() {  # reason
@@ -1711,7 +1786,7 @@ release_after_timeout() {
   allow_with_note "$timeout_release_note"
 }
 
-audit_before_stop() {  # trigger-reason
+audit_before_stop() {  # trigger-reason [native-retry-attempt]
   local trigger_reason="$1"
   local runner="$tooling_root/.agents/hooks/audit/run-verdict-audit.sh"
   local runner_status=0 runner_failure="" runner_error=""
@@ -1728,9 +1803,15 @@ Verdict audit could not start because its generation-bound request was not recor
 
 Verdict audit runner is unavailable at ${runner}."
   fi
-  runner_error="$(CLAUDE_PROJECT_DIR="$project_dir" bash "$runner" "${transcript_path:--}" \
-    "$session_id" "$audit_generation" "$session_scope" 2>&1 >/dev/null)" \
-    || runner_status=$?
+  if [[ -n "${2:-}" ]]; then
+    runner_error="$(CLAUDE_PROJECT_DIR="$project_dir" bash "$runner" - \
+      "$session_id" "$audit_generation" "$session_scope" "$2" \
+      <<<"$AUDIT_TRANSCRIPT_BODY" 2>&1 >/dev/null)" || runner_status=$?
+  else
+    runner_error="$(CLAUDE_PROJECT_DIR="$project_dir" bash "$runner" "${transcript_path:--}" \
+      "$session_id" "$audit_generation" "$session_scope" 2>&1 >/dev/null)" \
+      || runner_status=$?
+  fi
   prompt_epoch_is_current || allow
   if (( runner_status == 124 )) && timeout_release_allowed; then
     release_after_timeout
@@ -1891,11 +1972,24 @@ retire_selected_dossier() {
 }
 if [[ "$request_is_current" == true \
    && ( -e "$verdict_file" || -L "$verdict_file" ) ]]; then
-  dossier_observed_identity="$(verdict_audit_path_identity \
-    "$verdict_file" 2>/dev/null)" || dossier_observed_identity=""
+  if start_decision_lease; then
+    dossier_observed_identity="$(verdict_audit_path_identity \
+      "$verdict_file" 2>/dev/null)" || dossier_observed_identity=""
+  else
+    # A late writer from a revoked generation cannot block a live first audit.
+    # Retire only the foreign inode. Never take the current runner's dossier.
+    if ! busy_identity="$(verdict_audit_path_identity "$verdict_file")" ||
+       ! busy_snapshot="$(verdict_audit_read_regular_state "$verdict_file" 65536 json "$busy_identity")" ||
+       ! jq -e --arg generation "$audit_generation" \
+         '(.generation | type == "string") and .generation != $generation' \
+         <<<"${busy_snapshot#*$'\n'}" >/dev/null ||
+       ! current_verdict_authority_matches ||
+       ! verdict_audit_unlink_if_identity "$verdict_file" "$busy_identity"; then
+      block "The verdict is still being published or its lock is unavailable. Retry Stop."
+    fi
+  fi
 fi
 if [[ "$request_is_current" == true && -n "$dossier_observed_identity" ]] \
-   && start_decision_lease \
    && current_verdict_authority_matches; then
   dossier_quarantine="${verdict_file}.inspect-$$-${RANDOM:-0}"
   if verdict_audit_rename_no_clobber_exact \
@@ -1970,6 +2064,7 @@ if [[ "$request_is_current" == true && -n "$dossier_observed_identity" ]] \
         history_state="$(inspect_audit_history)" || block "Audit history is unreadable; verification remains incomplete."
         if [[ "$(jq '.state.attempts | length' <<<"$history_state")" != 0 ]]; then
           history_id="$(jq -r '.history_review.attempt_id // empty' <<<"$verdict_json")"
+          recover_interrupted_retry
           if ! audit_reflection_gate "$reflection_context" record "$history_id" "$verdict_json" >/dev/null; then
             retire_selected_dossier || true
             block "The audit did not reconcile current history; verification remains incomplete. Inspect the audit history and rerun the independent auditor."
@@ -2015,7 +2110,6 @@ ${remaining}"
           ;;
         *)
           if current_verdict_authority_matches; then
-            log_decision dossier FAIL-block
             findings="$(printf '%s' "$verdict_json" \
               | jq -r '.findings[]? | "  - " + .' 2>/dev/null || echo '')"
             if ! prompt_epoch_is_current; then
@@ -2025,7 +2119,12 @@ ${remaining}"
               printf 'preflight-verdict-check: retained FAIL could not be restored from %s\n' \
                 "$dossier_quarantine" >&2
             elif prompt_epoch_is_current; then
-              # Keep the dossier so unchanged retries do not buy a new audit.
+              # The runner keeps the restored FAIL until its replacement validates.
+              if native_reply_arrived "${history_id:-}" "$history_state"; then
+                stop_decision_lease
+                audit_before_stop "The missing native reply arrived. Recheck the retained finding." "$history_id"
+              fi
+              log_decision dossier FAIL-block
               revision_instruction="$(subagent_prompt audit/verdict-revise-answer "$tooling_root" \
                 "branch=$branch" "findings=$findings")" || exit 2
               block "$revision_instruction"
@@ -2127,6 +2226,15 @@ audit_in_flight() {
   return 0
 }
 if audit_in_flight; then
+  # A retry can briefly leave the stable name empty during rollback.
+  # Only a first audit can rely on the live runner alone in this case.
+  if [[ -n "$reflection_context" ]]; then
+    history_state="$(inspect_audit_history)" || block "Cannot verify the active audit history."
+    jq -e --arg generation "$audit_generation" '
+      [.state.attempts[]? | select(.input.binding.generation == $generation and
+        .outcome != null and .outcome.verdict != "ERROR")][-1].outcome.verdict != "FAIL"
+    ' <<<"$history_state" >/dev/null || block "The prior failure still blocks this reply during the retry."
+  fi
   log_decision audit inflight-allow
   allow
 fi
@@ -2154,8 +2262,8 @@ fi
 # ── No (usable) dossier → triage: does the turn assert a verdict? ───────────
 # Flush-race guard: if the newest transcript message is the one already judged, the
 # harness fired Stop before appending this turn's final text. Wait briefly for the
-# fresh message; if none arrives there is nothing new to judge → allow. A message
-# is never judged twice. For supplied or supplemented text, only an active
+# fresh message; if none arrives there is nothing new to judge → allow.
+# For supplied or supplemented text, only an active
 # hook and an identical content identity establish recursion.
 recorded_id="$(verdict_audit_read_single_record "$last_uuid_file" 2>/dev/null || echo '')"
 if [[ -n "$FINAL_ID" && -n "$recorded_id" && "$FINAL_ID" == "$recorded_id" ]]; then
