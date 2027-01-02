@@ -55,6 +55,7 @@ Host manifests: `hooks/hooks.json` (Claude), `hooks/codex-hooks.json` (Codex), a
 | Check response authority or writing limits | [Timed confirmations](docs/timed-confirmations.md) and [writing checks](docs/writing-checks.md) |
 | Inspect PR watch delivery | [Watcher lifecycle](.agents/watch/consumer-lifecycle.md#producer-and-delivery-contracts) |
 | Maintain installation or check API changes | [Installation runtime](scripts/README.md#installation-runtime) and [API compatibility](scripts/api-compatibility.md#api-compatibility) |
+| Recover approved Codex hooks | The [bootstrap](scripts/codex-plugin-bootstrap.sh) verifies an enabled upgrade. The [optional helper](scripts/codex-hook-reload.py) compares fresh hook metadata with saved approvals before requesting a user settings reload on the local daemon. |
 
 ### Remote write checkout
 
